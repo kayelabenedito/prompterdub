@@ -249,7 +249,13 @@ E eu sei o que você está pensando agora.`),
 };
 
 /* ===================== Camera & canvases ===================== */
-const camVideo = document.createElement('video'); camVideo.playsInline = true; camVideo.muted = true;
+const camVideo = document.createElement('video');
+/* iOS Safari only feeds camera frames to a <video> that is in the page, inline, muted and autoplaying;
+   a detached video draws black onto the canvas. Keep it in the DOM, tiny and invisible. */
+['playsinline','webkit-playsinline','muted','autoplay'].forEach(a=>camVideo.setAttribute(a,''));
+camVideo.playsInline = true; camVideo.muted = true; camVideo.autoplay = true;
+camVideo.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
+document.body.append(camVideo);
 const cV = $('#cV'), cH = $('#cH'), xV = cV.getContext('2d'), xH = cH.getContext('2d');
 let stream=null;
 
@@ -259,7 +265,12 @@ async function startCamera(deviceId){
   const v = Object.assign(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'}, {width:{ideal:long}, height:{ideal:res}, frameRate:{ideal:30}});
   setCanvasRes(res);
   stream = await navigator.mediaDevices.getUserMedia({video:v, audio:{echoCancellation:true,noiseSuppression:true}});
-  camVideo.srcObject = stream; await camVideo.play();
+  camVideo.srcObject = stream;
+  await new Promise(r=>{ if(camVideo.readyState>=1) r(); else camVideo.onloadedmetadata=r; });
+  try{ await camVideo.play(); }catch(e){ console.warn('play',e); }
+  // wait for the first real frame (iOS can report size 0 for a moment)
+  for(let i=0;i<50 && !camVideo.videoWidth;i++) await new Promise(r=>setTimeout(r,100));
+  if(!camVideo.videoWidth) toast('A câmera não enviou imagem. Feche outros apps que usam a câmera e tente de novo.', 6000);
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   $('#camSel').innerHTML = devs.map((d,i)=>`<option value="${d.deviceId}">${d.label||'Câmera '+(i+1)}</option>`).join('');
   const st = stream.getVideoTracks()[0].getSettings(); if(st.deviceId) $('#camSel').value=st.deviceId;
@@ -566,6 +577,9 @@ $('#startBtn').onclick=async()=>{
 $('#importBtnStart').onclick=()=>{ $('#start').classList.add('hidden'); $('#dubModal').classList.remove('hidden'); };
 $('#importFile').onchange=e=>{ const f=e.target.files[0]; if(f) importVideo(f); e.target.value=''; };
 window.addEventListener('resize',applyScroll);
+// iOS pauses the camera when the app goes to background or the share sheet opens: resume it
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && stream && camVideo.paused) camVideo.play().catch(()=>{}); });
+window.addEventListener('focus',()=>{ if(stream && camVideo.paused) camVideo.play().catch(()=>{}); });
 
 /* ===================== Dubbing (100% gratuito) ===================== */
 if(!LANGS.some(l=>l[0]===S.srcLang)) S.srcLang='pt-BR';
