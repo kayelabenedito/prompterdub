@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PrompterDub – Teleprompter, Leitura Labial e Dublagem</title>
+<style>
+:root{--bg:#0b0b0d;--panel:#16161a;--line:#2a2a31;--text:#f2f2f4;--muted:#9a9aa5;--red:#ff2d2d;--accent:#ff4d4d;--ok:#3ddc84}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#app{display:flex;flex-direction:column;height:100%;max-width:1100px;margin:0 auto}
+#stage{flex:1;display:flex;gap:12px;padding:10px;min-height:0;align-items:center;justify-content:center}
+.preview{position:relative;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 0 0 2px #fff3,0 0 24px #fff2}
+.preview canvas{width:100%;height:100%;display:block;object-fit:cover}
+.preview.mirror canvas{transform:scaleX(-1)}
+.badge{position:absolute;left:8px;bottom:8px;font-size:11px;background:#000a;padding:3px 7px;border-radius:7px}
+.badge.top{top:8px;bottom:auto}
+#pV{height:100%;aspect-ratio:9/16;max-height:100%}
+#sideCol{display:flex;flex-direction:column;gap:10px;height:100%;justify-content:center;flex:0 1 46%}
+#pH{width:100%;aspect-ratio:16/9}
+.hidden{display:none!important}
+/* teleprompter */
+#prompter{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#prompterInner{position:absolute;left:0;right:0;padding:0 7%;will-change:transform}
+#prompterInner p{margin:0 0 .6em;font-weight:700;line-height:1.25;text-shadow:0 2px 6px #000,0 0 2px #000}
+#prompterInner .blk{color:#fff}
+#prompterInner .w.done{opacity:.45}
+#prompter.fade{-webkit-mask-image:linear-gradient(#000 0,#000 55%,transparent 85%);mask-image:linear-gradient(#000 0,#000 55%,transparent 85%)}
+#readLine{position:absolute;left:0;right:0;height:2px;background:#ff4d4d88}
+/* lip HUD */
+#lipHud{position:absolute;right:8px;top:8px;background:#000b;border-radius:10px;padding:6px 8px;font-size:11px;min-width:120px}
+#lipHud .vis{font-size:22px;font-weight:800;letter-spacing:2px}
+#lipBar{height:5px;background:#333;border-radius:3px;margin-top:4px;overflow:hidden}
+#lipBar i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+#lipStream{font-family:ui-monospace,monospace;color:#ccc;max-width:150px;overflow:hidden;white-space:nowrap;direction:rtl;text-align:left}
+#recDot{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--red);font-size:12px;padding:3px 10px;border-radius:20px;font-weight:700}
+/* bar */
+#controls{padding:6px 10px calc(10px + env(safe-area-inset-bottom));background:#0e0e11;border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;justify-content:space-around;gap:6px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:6px;background:#1d1d22;border-radius:20px;padding:6px 12px;font-size:13px}
+.chip.on{background:#3a1515;color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+.chip b{font-weight:600}
+.tool{display:flex;flex-direction:column;align-items:center;font-size:11px;gap:3px;min-width:56px;color:#ddd}
+.tool svg{width:24px;height:24px}
+.tool.red{color:var(--accent)}
+#recBtn{width:66px;height:66px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center}
+#recBtn i{width:50px;height:50px;border-radius:50%;background:var(--red);transition:.2s}
+#recBtn.rec i{width:26px;height:26px;border-radius:6px}
+/* modals */
+.modal{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--panel);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 18px 24px}
+.sheet h2{margin:0 0 10px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+.sheet h3{font-size:14px;margin:16px 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+textarea,input,select{width:100%;background:#0f0f12;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+textarea{min-height:46vh;resize:vertical;line-height:1.5}
+label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{background:#26262d;border-radius:10px;padding:9px 14px;font-size:14px}
+.btn.pri{background:var(--red);color:#fff;font-weight:600}
+.btn:disabled{opacity:.4;cursor:default}
+.x{font-size:22px;color:var(--muted)}
+.check{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px}
+.check input{width:auto}
+.note{font-size:12px;color:var(--muted);line-height:1.45}
+.rec{border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}
+.rec video{width:100%;max-height:44vh;background:#000;border-radius:8px}
+.segs{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.seg{display:grid;grid-template-columns:78px 1fr 1fr;gap:6px;align-items:start;font-size:13px}
+.seg .t{color:var(--muted);font-family:ui-monospace,monospace;font-size:11px;padding-top:8px}
+.seg textarea{min-height:52px;font-size:13px;padding:6px}
+.seg .fit{font-size:11px;color:var(--muted)}
+.vwrap{position:relative}
+.subov{position:absolute;left:6%;right:6%;text-align:center;font-weight:800;font-size:clamp(14px,3.4vw,26px);color:#fff;pointer-events:none;
+  text-shadow:-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000,2px 2px 0 #000,0 0 6px #000;line-height:1.2}
+.subov.bottom{bottom:16%}.subov.middle{top:45%}.subov.top{top:8%}
+.seg{grid-template-columns:78px repeat(var(--cols,2),1fr)}
+.seg.head{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.seg .fit{grid-column:2/-1}
+
+.timeline{position:relative;height:26px;background:#0f0f12;border-radius:6px;margin:8px 0;overflow:hidden}
+.timeline i{position:absolute;top:0;bottom:0;background:#3ddc8455}
+.timeline b{position:absolute;top:0;bottom:0;background:#ff4d4d66;border-left:1px solid #ff4d4d;border-right:1px solid #ff4d4d}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#222;padding:10px 16px;border-radius:12px;font-size:14px;z-index:40;box-shadow:0 4px 20px #000a;max-width:90vw}
+#start{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+#start h1{margin:0;font-size:28px}
+#start p{color:var(--muted);max-width:520px;line-height:1.5}
+@media (max-width:760px){
+  #stage{flex-direction:column}
+  #pV{height:auto;width:auto;flex:1;min-height:0}
+  #sideCol{height:auto;flex:none;width:62%}
+  .seg{grid-template-columns:1fr}
+  .seg .fit{grid-column:auto}
+  .seg.head{display:none}
+}
+</style>
+</head>
+<body>
+<div id="start">
+  <h1>🎬 PrompterDub</h1>
+  <p>Teleprompter com gravação simultânea em <b>9:16</b> e <b>16:9</b>, rolagem por <b>voz</b> ou por <b>leitura labial</b>, e <b>dublagem</b> automática para outros idiomas, sincronizada com o movimento dos lábios.</p>
+  <button class="btn pri" id="startBtn">Ativar câmera e microfone</button>
+  <button class="btn" id="importBtnStart">Só dublar um vídeo existente</button>
+  <p class="note">Funciona melhor no Chrome, Edge ou Safari recente. A leitura labial roda localmente no seu aparelho.</p>
+</div>
+
+<div id="app">
+  <div id="stage">
+    <div class="preview" id="pV">
+      <canvas id="cV" width="720" height="1280"></canvas>
+      <div id="prompter" class="fade"><div id="readLine"></div><div id="prompterInner"></div></div>
+      <div id="lipHud" class="hidden">
+        <div>👄 Leitura labial</div>
+        <div class="vis" id="visText">–</div>
+        <div id="lipStream"></div>
+        <div id="lipBar"><i></i></div>
+      </div>
+      <div id="recDot" class="hidden">● 00:00</div>
+      <span class="badge">Em pé 9:16</span>
+    </div>
+    <div id="sideCol">
+      <div class="preview" id="pH">
+        <canvas id="cH" width="1280" height="720"></canvas>
+        <span class="badge top">Deitado 16:9</span>
+      </div>
+      <div class="note" id="liveTranscript" style="min-height:3em"></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div class="row" style="margin-bottom:8px">
+      <button class="chip" id="voiceBtn" title="Texto acompanha a sua voz">🎙 <b>Voz</b></button>
+      <button class="chip" id="lipBtn" title="Texto acompanha seus lábios">👄 <b>Lábios</b></button>
+      <span class="chip"><button id="spdDown">−</button><b id="spdVal">Vel 11</b><button id="spdUp">+</button></span>
+      <span class="chip"><button id="fDown">A−</button><button id="fUp">A+</button></span>
+    </div>
+    <div class="row">
+      <button class="tool" id="textBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Texto</button>
+      <button class="tool" id="setBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Ajustes</button>
+      <button id="recBtn" title="Gravar"><i></i></button>
+      <button class="tool red" id="pauseBtn"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg><span id="pauseLbl">Pausar</span></button>
+      <button class="tool" id="topBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14M12 20V8M7 13l5-5 5 5"/></svg>Início</button>
+      <button class="tool" id="dubBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h12M9 3v2M5 5c1 4 4 7 8 8M13 5c-1 4-4 7-8 9"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg>Dublar</button>
+    </div>
+  </div>
+</div>
+
+<!-- TEXT -->
+<div class="modal hidden" id="textModal"><div class="sheet">
+  <h2>Roteiro <button class="x" data-close>✕</button></h2>
+  <p class="note">Escreva o roteiro. Linhas que começam com “Bloco” viram divisões. A rolagem por voz segue as palavras que você fala.</p>
+  <textarea id="scriptInput"></textarea>
+  <div class="actions"><button class="btn pri" id="saveText">Salvar</button><button class="btn" id="clearText">Limpar</button></div>
+</div></div>
+
+<!-- SETTINGS -->
+<div class="modal hidden" id="setModal"><div class="sheet">
+  <h2>Ajustes <button class="x" data-close>✕</button></h2>
+  <h3>Câmera e gravação</h3>
+  <div class="grid2">
+    <div><label class="f">Câmera</label><select id="camSel"></select></div>
+    <div><label class="f">Formatos gravados</label><select id="fmtSel"><option value="both">9:16 + 16:9 (ao mesmo tempo)</option><option value="v">Somente 9:16</option><option value="h">Somente 16:9</option></select></div>
+  </div>
+  <div class="grid2">
+    <div><label class="f">Qualidade da gravação</label><select id="resSel"><option value="720">HD 720p</option><option value="1080" selected>Full HD 1080p</option><option value="2160">4K 2160p (aparelhos potentes)</option></select></div>
+    <div><label class="f">Resolução real da câmera</label><div class="note" id="camRes" style="padding-top:10px">–</div></div>
+  </div>
+  <label class="check"><input type="checkbox" id="mirrorChk" checked> Espelhar pré-visualização</label>
+  <p class="note">Para o vertical sair em HD de verdade, segure o celular em pé. Assim a câmera já entrega a imagem vertical, sem precisar cortar.</p>
+  <h3>Teleprompter</h3>
+  <div class="grid2">
+    <div><label class="f">Idioma da sua fala</label><select id="srcLang"></select></div>
+    <div><label class="f">Linha de leitura (% da altura)</label><input type="range" id="readPos" min="10" max="60" value="28"></div>
+  </div>
+  <label class="check"><input type="checkbox" id="fadeChk" checked> Esmaecer parte de baixo do texto</label>
+  <h3>Leitura labial</h3>
+  <label class="check"><input type="checkbox" id="lipHudChk" checked> Mostrar painel de leitura labial</label>
+  <label class="f">Sensibilidade do movimento labial</label><input type="range" id="lipSens" min="1" max="10" value="5">
+  <p class="note">No modo <b>Lábios</b>, o texto rola enquanto seus lábios se movem e para quando você para de falar. Isso funciona até sem microfone. O painel mostra os visemas (formatos de boca: A, E, O, U, M/B/P, F/V) reconhecidos em tempo real. Na dublagem, os trechos de fala detectados pelos lábios servem para encaixar o áudio traduzido.</p>
+  <h3>Dublagem gratuita (roda no seu aparelho)</h3>
+  <label class="f">Modelo de transcrição (Whisper)</label>
+  <select id="asrModel"><option value="Xenova/whisper-base">Base: rápido (~75 MB)</option><option value="Xenova/whisper-small">Small: mais preciso (~250 MB)</option></select>
+  <p class="note">Tudo é gratuito e não precisa de chave. Os modelos são baixados uma vez e ficam guardados no navegador.<br>
+  • <b>Transcrição:</b> Whisper roda no navegador e também transcreve vídeos importados.<br>
+  • <b>Tradução:</b> tenta primeiro o tradutor embutido do Chrome (offline). Depois o MyMemory (cerca de 5.000 caracteres por dia). Por último, o modelo NLLB, que roda no navegador (download grande, só usado se os outros falharem).<br>
+  • <b>Voz:</b> a pré-visualização usa a voz do sistema. O vídeo exportado usa vozes Piper geradas no navegador.</p>
+  <div class="actions"><button class="btn pri" data-close>Pronto</button></div>
+</div></div>
+
+<!-- DUB -->
+<div class="modal hidden" id="dubModal"><div class="sheet">
+  <h2>Gravações e dublagem <button class="x" data-close>✕</button></h2>
+  <div class="actions"><label class="btn">📂 Importar vídeo<input type="file" id="importFile" accept="video/*" hidden></label></div>
+  <div id="recList"><p class="note">Nenhuma gravação ainda. Grave pelo botão vermelho ou importe um vídeo.</p></div>
+</div></div>
+
+<div id="toast" class="hidden"></div>
+
+<script type="module">
+/* ===================== Utilities ===================== */
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('pd_'+k); return v===null?d:JSON.parse(v);}catch{return d} },
+  set(k, v){ localStorage.setItem('pd_'+k, JSON.stringify(v)); }
+};
+let toastT;
+function toast(msg, ms=3200){ const t=$('#toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.add('hidden'),ms); }
+const fmtT = s => { s=Math.max(0,s); const m=Math.floor(s/60), x=(s%60); return `${String(m).padStart(2,'0')}:${x.toFixed(1).padStart(4,'0')}`; };
+const norm = w => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]/gu,'');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const LANGS = [['pt-BR','Português'],['en-US','Inglês'],['fr-FR','Francês'],['es-ES','Espanhol']];
+const langName = c => (LANGS.find(l=>l[0]===c)||[c,c])[1];
+const PIPER_VOICES = {
+  'pt-BR':[['pt_BR-faber-medium','Faber (masculina)'],['pt_BR-edresson-low','Edresson (masculina, leve)']],
+  'en-US':[['en_US-hfc_female-medium','HFC (feminina)'],['en_US-hfc_male-medium','HFC (masculina)'],['en_US-lessac-medium','Lessac (feminina)'],['en_US-ryan-medium','Ryan (masculina)']],
+  'fr-FR':[['fr_FR-siwis-medium','Siwis (feminina)'],['fr_FR-tom-medium','Tom (masculina)'],['fr_FR-upmc-medium','UPMC']],
+  'es-ES':[['es_ES-davefx-medium','Davefx (masculina)'],['es_ES-sharvard-medium','Sharvard'],['es_MX-claude-high','Claude (México)']]
+};
+const NLLB = {'pt-BR':'por_Latn','en-US':'eng_Latn','fr-FR':'fra_Latn','es-ES':'spa_Latn'};
+
+/* ===================== State ===================== */
+const S = {
+  script: store.get('script', `Bloco 1
+
+Responde com sinceridade. Você usou inteligência artificial essa semana? Se a resposta foi não, presta atenção nos próximos minutos.
+
+Bloco 2
+
+Com a inteligência artificial vai ser igual. Só que mais rápido. Nesse vídeo eu vou te mostrar como usar a IA no seu dia a dia, pelo celular, a partir de hoje.
+
+Bloco 3
+
+E eu sei o que você está pensando agora.`),
+  speed: store.get('speed', 11), font: store.get('font', 34),
+  voice:false, lip:false, scrollY:0, paused:true,
+  recording:false, recPaused:false,
+  srcLang: store.get('srcLang','pt-BR'),
+  recordings: []
+};
+
+/* ===================== Camera & canvases ===================== */
+const camVideo = document.createElement('video'); camVideo.playsInline = true; camVideo.muted = true;
+const cV = $('#cV'), cH = $('#cH'), xV = cV.getContext('2d'), xH = cH.getContext('2d');
+let stream=null;
+
+async function startCamera(deviceId){
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  const res=+$('#resSel').value, long=Math.round(res*16/9);
+  const v = Object.assign(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'}, {width:{ideal:long}, height:{ideal:res}, frameRate:{ideal:30}});
+  setCanvasRes(res);
+  stream = await navigator.mediaDevices.getUserMedia({video:v, audio:{echoCancellation:true,noiseSuppression:true}});
+  camVideo.srcObject = stream; await camVideo.play();
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  $('#camSel').innerHTML = devs.map((d,i)=>`<option value="${d.deviceId}">${d.label||'Câmera '+(i+1)}</option>`).join('');
+  const st = stream.getVideoTracks()[0].getSettings(); if(st.deviceId) $('#camSel').value=st.deviceId;
+  $('#camRes').textContent = `${camVideo.videoWidth}×${camVideo.videoHeight}`;
+}
+function setCanvasRes(res){ const long=Math.round(res*16/9); cV.width=res; cV.height=long; cH.width=long; cH.height=res; store.set('res',res); }
+function bitrateFor(w,h){ return Math.round(w*h*30*0.2); } // ~12 Mbps @1080p, ~50 Mbps @4K
+function drawCover(ctx, W, H){
+  const vw=camVideo.videoWidth, vh=camVideo.videoHeight; if(!vw) return;
+  const s=Math.max(W/vw,H/vh), dw=vw*s, dh=vh*s;
+  ctx.drawImage(camVideo,(W-dw)/2,(H-dh)/2,dw,dh);
+}
+
+/* ===================== Teleprompter ===================== */
+const inner = $('#prompterInner');
+let words=[], wordPtr=0;
+function renderScript(){
+  inner.innerHTML=''; words=[];
+  inner.style.fontSize = S.font+'px';
+  S.script.split(/\n{1,}/).forEach(par=>{
+    if(!par.trim()) return;
+    const p=document.createElement('p');
+    if(/^\s*bloco\b/i.test(par)){ p.className='blk'; p.textContent=par.trim(); p.style.opacity='.9'; }
+    else par.split(/(\s+)/).forEach(tok=>{
+      if(!tok.trim()){ p.append(tok); return; }
+      const sp=document.createElement('span'); sp.className='w'; sp.textContent=tok; p.append(sp);
+      words.push({el:sp, n:norm(tok)});
+    });
+    inner.append(p);
+  });
+  wordPtr=0; applyScroll();
+}
+function readLineY(){ return $('#pV').clientHeight * (+$('#readPos').value/100); }
+function applyScroll(){
+  const rl=readLineY(); $('#readLine').style.top=rl+'px';
+  inner.style.transform=`translateY(${rl - S.scrollY}px)`;
+}
+function setSpeed(v){ S.speed=clamp(v,1,40); $('#spdVal').textContent='Vel '+S.speed; store.set('speed',S.speed); }
+function setFont(v){ S.font=clamp(v,16,90); store.set('font',S.font); const keep=S.scrollY/(inner.scrollHeight||1); inner.style.fontSize=S.font+'px'; S.scrollY=keep*inner.scrollHeight; }
+
+/* -------- Voice-follow (Web Speech API) -------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec=null, recWanted=false, interimStart=null;
+let liveSegments=[]; // {start,end,text} relative to recording time
+function startRecognition(){
+  if(!SR){ toast('Reconhecimento de voz não suportado neste navegador. Use o modo Lábios.'); return false; }
+  if(rec) return true;
+  rec = new SR(); rec.lang=S.srcLang; rec.continuous=true; rec.interimResults=true;
+  rec.onresult = e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i], txt=r[0].transcript;
+      if(interimStart===null) interimStart=recTime();
+      if(r.isFinal){
+        if(S.recording && txt.trim()) liveSegments.push({start:interimStart, end:recTime(), text:txt.trim()});
+        interimStart=null;
+      } else interim+=txt;
+      followWords(txt);
+    }
+    $('#liveTranscript').textContent = interim || (liveSegments.at(-1)?.text ?? '');
+  };
+  rec.onend = ()=>{ rec=null; if(recWanted) setTimeout(startRecognition,150); };
+  rec.onerror = e=>{ if(e.error==='not-allowed'){ recWanted=false; toast('Permissão de microfone negada.'); } };
+  recWanted=true; try{rec.start();}catch{}
+  return true;
+}
+function stopRecognition(){ recWanted=false; if(rec){ try{rec.stop();}catch{} rec=null; } }
+function followWords(txt){
+  if(!S.voice || !words.length) return;
+  const heard = txt.split(/\s+/).map(norm).filter(Boolean).slice(-4);
+  if(!heard.length) return;
+  // look ahead in script for best match of last heard words
+  let best=-1, bestScore=0;
+  for(let i=wordPtr; i<Math.min(words.length, wordPtr+40); i++){
+    let sc=0;
+    for(let k=0;k<heard.length;k++){
+      const wi=i-(heard.length-1-k); if(wi>=0 && words[wi] && sim(words[wi].n, heard[k])) sc+=1+k*0.2;
+    }
+    if(sc>bestScore){ bestScore=sc; best=i; }
+  }
+  if(best>=0 && bestScore>=1){
+    for(let i=wordPtr;i<=best;i++) words[i].el.classList.add('done');
+    wordPtr=best+1; scrollTarget=wordPtr;
+  }
+}
+let scrollTarget=null;
+function sim(a,b){ if(!a||!b) return false; if(a===b) return true; if(a.length>3&&b.length>3&&(a.startsWith(b.slice(0,4))||b.startsWith(a.slice(0,4)))) return true; return false; }
+
+/* ===================== Lip reading (MediaPipe) ===================== */
+let faceLM=null, lipLoading=null;
+const LIP = { open:0, hist:[], active:false, activity:0, viseme:'–', stream:'' };
+let lipTimeline=[]; // {t, open, act, vis}
+async function loadLips(){
+  if(faceLM) return faceLM;
+  if(lipLoading) return lipLoading;
+  toast('Carregando modelo de leitura labial…');
+  lipLoading = (async()=>{
+    const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+    const fs = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    faceLM = await vision.FaceLandmarker.createFromOptions(fs,{
+      baseOptions:{ modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', delegate:'GPU' },
+      runningMode:'VIDEO', numFaces:1, outputFaceBlendshapes:true
+    });
+    toast('Leitura labial pronta ✔');
+    return faceLM;
+  })().catch(e=>{ lipLoading=null; toast('Falha ao carregar leitura labial: '+e.message); throw e; });
+  return lipLoading;
+}
+const d2=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function classifyViseme(bs, open, width){
+  const g = n => (bs.find(c=>c.categoryName===n)?.score)||0;
+  const jaw=g('jawOpen'), pucker=g('mouthPucker'), funnel=g('mouthFunnel'), close=g('mouthClose'),
+        roll=(g('mouthRollLower')+g('mouthRollUpper'))/2, stretch=(g('mouthStretchLeft')+g('mouthStretchRight'))/2,
+        smile=(g('mouthSmileLeft')+g('mouthSmileRight'))/2, lowerUp=g('mouthUpperUpLeft');
+  if(open<0.04 && (close>0.1||roll>0.2)) return 'M';      // M B P
+  if(g('mouthRollLower')>0.35 && open<0.12) return 'F';    // F V
+  if(funnel>0.3||pucker>0.45) return open>0.15?'O':'U';
+  if(jaw>0.35||open>0.38) return 'A';
+  if(stretch>0.2||smile>0.3||width>0.42) return open>0.1?'E':'I';
+  if(open<0.06) return '·';
+  return 'E';
+}
+function processLips(video, tMs){
+  if(!faceLM || video.readyState<2) return null;
+  let res; try{ res = faceLM.detectForVideo(video, tMs); }catch{ return null; }
+  const lm=res.faceLandmarks?.[0];
+  if(!lm){ LIP.viseme='?'; return null; }
+  const open = d2(lm[13],lm[14]) / Math.max(1e-6,d2(lm[61],lm[291]));
+  const width = d2(lm[61],lm[291]) / Math.max(1e-6,d2(lm[234],lm[454]));
+  LIP.hist.push(open); if(LIP.hist.length>12) LIP.hist.shift();
+  const mean=LIP.hist.reduce((a,b)=>a+b,0)/LIP.hist.length;
+  const sd=Math.sqrt(LIP.hist.reduce((a,b)=>a+(b-mean)**2,0)/LIP.hist.length);
+  const sens = +$('#lipSens').value;
+  const thr = 0.045 - sens*0.0035;
+  LIP.activity = LIP.activity*0.7 + clamp(sd/ (thr*2),0,1)*0.3;
+  LIP.active = LIP.activity>0.45;
+  const vis = classifyViseme(res.faceBlendshapes?.[0]?.categories||[], open, width);
+  if(vis!==LIP.viseme){ LIP.viseme=vis; if(LIP.active && vis!=='·') LIP.stream=(LIP.stream+vis).slice(-24); }
+  LIP.open=open;
+  return {open, act:LIP.activity, active:LIP.active, vis};
+}
+function updateLipHud(){
+  $('#visText').textContent = LIP.viseme==='M'?'M/B/P':LIP.viseme==='F'?'F/V':LIP.viseme;
+  $('#lipStream').textContent = LIP.stream;
+  $('#lipBar i').style.width = (LIP.activity*100).toFixed(0)+'%';
+  $('#lipBar i').style.background = LIP.active?'#3ddc84':'#777';
+}
+/* Turn a lip timeline into speech intervals */
+function lipIntervals(tl, minGap=0.35, minLen=0.25){
+  const out=[]; let cur=null;
+  for(const p of tl){
+    if(p.active){ if(!cur) cur={start:p.t,end:p.t}; else cur.end=p.t; }
+    else if(cur && p.t-cur.end>minGap){ if(cur.end-cur.start>=minLen) out.push(cur); cur=null; }
+  }
+  if(cur && cur.end-cur.start>=minLen) out.push(cur);
+  return out;
+}
+
+/* ===================== Recording (dual format) ===================== */
+let recorders=[], recStartPerf=0, recAccum=0, recResumeAt=0;
+function recTime(){ if(!S.recording) return 0; return (recAccum + (S.recPaused?0:(performance.now()-recResumeAt)))/1000; }
+function pickMime(){
+  for(const m of ['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
+    if(window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+function startRecording(){
+  if(!stream){ toast('Câmera não está ativa.'); return; }
+  const fmt=$('#fmtSel').value, mime=pickMime();
+  const targets=[]; if(fmt!=='h') targets.push(['9:16',cV]); if(fmt!=='v') targets.push(['16:9',cH]);
+  const audio = stream.getAudioTracks()[0];
+  recorders = targets.map(([label,canvas])=>{
+    const cs = canvas.captureStream(30);
+    if(audio) cs.addTrack(audio.clone());
+    const r = new MediaRecorder(cs, mime?{mimeType:mime, videoBitsPerSecond:bitrateFor(canvas.width,canvas.height), audioBitsPerSecond:192000}:undefined);
+    const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    r.done = new Promise(res=>r.onstop=()=>{ cs.getTracks().forEach(t=>t.stop()); res({label, blob:new Blob(chunks,{type:r.mimeType||'video/webm'})}); });
+    r.start(1000); return r;
+  });
+  liveSegments=[]; lipTimeline=[]; interimStart=null;
+  S.recording=true; S.recPaused=false; recAccum=0; recResumeAt=performance.now();
+  if(SR) startRecognition();   // capture transcript for dubbing
+  if(!faceLM) loadLips().catch(()=>{});
+  S.paused=false; updateUI();
+}
+async function stopRecording(){
+  const dur=recTime();
+  recorders.forEach(r=>r.state!=='inactive'&&r.stop());
+  const outs = await Promise.all(recorders.map(r=>r.done));
+  S.recording=false; S.paused=true; if(!S.voice) stopRecognition(); updateUI();
+  const id=Date.now();
+  const segs = fuseSegments(liveSegments, lipTimeline, dur);
+  S.recordings.unshift({ id, name:'Gravação '+new Date().toLocaleTimeString('pt-BR'), duration:dur,
+    files: outs.map(o=>({label:o.label, blob:o.blob, url:URL.createObjectURL(o.blob)})),
+    lipTimeline:[...lipTimeline], segments:segs, srcLang:S.srcLang });
+  toast('Gravação salva. Abra “Dublar” para baixar ou dublar.');
+  renderRecordings();
+}
+/* Combine speech segments (from ASR) with lip intervals for accurate lip-sync timing */
+function fuseSegments(asr, tl, dur){
+  const lips = lipIntervals(tl);
+  if(!asr.length) return lips.map(l=>({start:l.start,end:l.end,text:'',tr:''}));
+  return asr.map(s=>{
+    let {start,end}=s;
+    // ASR timestamps lag; snap to overlapping lip activity
+    const ov = lips.filter(l=>l.end>=start-1.2 && l.start<=end+0.3);
+    if(ov.length){ start=Math.min(...ov.map(l=>l.start)); end=Math.max(...ov.map(l=>l.end)); }
+    else start=Math.max(0,start-0.6);
+    return {start:clamp(start,0,dur), end:clamp(Math.max(end,start+0.4),0,dur), text:s.text, tr:''};
+  }).filter((s,i,a)=>!i||s.start>=a[i-1].start);
+}
+
+/* ===================== Main loop ===================== */
+let last=performance.now(), lipFrame=0;
+function loop(now){
+  const dt=(now-last)/1000; last=now;
+  // camera -> canvases
+  if(camVideo.readyState>=2){
+    drawCover(xV,cV.width,cV.height); drawCover(xH,cH.width,cH.height);
+  }
+  // lips (every other frame)
+  const wantLips = S.lip || S.recording || !$('#lipHud').classList.contains('hidden');
+  if(faceLM && wantLips && camVideo.readyState>=2 && (lipFrame++%2===0)){
+    const r=processLips(camVideo, now);
+    if(r && S.recording && !S.recPaused) lipTimeline.push({t:recTime(), open:r.open, act:r.act, active:r.active, vis:r.vis});
+    updateLipHud();
+  }
+  // scrolling
+  if(!S.paused){
+    const pxs = S.speed*4.2;
+    if(S.voice && words.length){
+      if(scrollTarget!==null && words[scrollTarget]){
+        const t=words[scrollTarget].el.offsetTop; S.scrollY += (t-S.scrollY)*Math.min(1,dt*4);
+      }
+    } else if(S.lip){
+      if(LIP.active) S.scrollY += pxs*dt;
+    } else S.scrollY += pxs*dt;
+    S.scrollY = clamp(S.scrollY, 0, Math.max(0, inner.scrollHeight - 40));
+  }
+  applyScroll();
+  if(S.recording) $('#recDot').textContent = (S.recPaused?'❚❚ ':'● ')+fmtT(recTime()).slice(0,5);
+  requestAnimationFrame(loop);
+}
+
+/* ===================== UI wiring ===================== */
+function updateUI(){
+  $('#voiceBtn').classList.toggle('on',S.voice);
+  $('#lipBtn').classList.toggle('on',S.lip);
+  $('#recBtn').classList.toggle('rec',S.recording);
+  $('#recDot').classList.toggle('hidden',!S.recording);
+  $('#pauseLbl').textContent = (S.recording? S.recPaused : S.paused) ? 'Continuar':'Pausar';
+}
+$('#voiceBtn').onclick=()=>{
+  S.voice=!S.voice; if(S.voice){ S.lip=false; if(!startRecognition()) S.voice=false; } else if(!S.recording) stopRecognition();
+  if(S.voice){ wordPtr=Math.max(0, words.findIndex(w=>w.el.offsetTop>=S.scrollY)); scrollTarget=wordPtr; S.paused=false; }
+  updateUI();
+};
+$('#lipBtn').onclick=async()=>{
+  S.lip=!S.lip; if(S.lip){ S.voice=false; if(!S.recording) stopRecognition(); try{ await loadLips(); }catch{ S.lip=false; } S.paused=false; }
+  updateUI();
+};
+$('#spdUp').onclick=()=>setSpeed(S.speed+1); $('#spdDown').onclick=()=>setSpeed(S.speed-1);
+$('#fUp').onclick=()=>setFont(S.font+3); $('#fDown').onclick=()=>setFont(S.font-3);
+$('#topBtn').onclick=()=>{ S.scrollY=0; wordPtr=0; scrollTarget=0; words.forEach(w=>w.el.classList.remove('done')); };
+$('#pauseBtn').onclick=()=>{
+  if(S.recording){
+    S.recPaused=!S.recPaused;
+    if(S.recPaused){ recAccum+=performance.now()-recResumeAt; recorders.forEach(r=>r.state==='recording'&&r.pause()); S.paused=true; }
+    else { recResumeAt=performance.now(); recorders.forEach(r=>r.state==='paused'&&r.resume()); S.paused=false; }
+  } else S.paused=!S.paused;
+  updateUI();
+};
+$('#recBtn').onclick=()=> S.recording ? stopRecording() : startRecording();
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.modal').classList.add('hidden'));
+document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{ if(e.target===m) m.classList.add('hidden'); });
+$('#textBtn').onclick=()=>{ $('#scriptInput').value=S.script; $('#textModal').classList.remove('hidden'); };
+$('#saveText').onclick=()=>{ S.script=$('#scriptInput').value; store.set('script',S.script); renderScript(); S.scrollY=0; $('#textModal').classList.add('hidden'); };
+$('#clearText').onclick=()=>{ $('#scriptInput').value=''; };
+$('#setBtn').onclick=()=>$('#setModal').classList.remove('hidden');
+$('#dubBtn').onclick=()=>{ renderRecordings(); $('#dubModal').classList.remove('hidden'); };
+$('#camSel').onchange=e=>startCamera(e.target.value).catch(err=>toast(err.message));
+$('#mirrorChk').onchange=e=>{ ['#pV','#pH'].forEach(s=>$(s).classList.toggle('mirror',e.target.checked)); store.set('mirror',e.target.checked); };
+$('#fadeChk').onchange=e=>$('#prompter').classList.toggle('fade',e.target.checked);
+$('#lipHudChk').onchange=e=>{ $('#lipHud').classList.toggle('hidden',!e.target.checked); store.set('lipHud',e.target.checked); if(e.target.checked) loadLips().catch(()=>{}); };
+$('#srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
+$('#srcLang').value=S.srcLang;
+$('#srcLang').onchange=e=>{ S.srcLang=e.target.value; store.set('srcLang',S.srcLang); if(rec){ stopRecognition(); if(S.voice) startRecognition(); } };
+$('#asrModel').value=store.get('asrModel','Xenova/whisper-base');
+$('#asrModel').onchange=e=>{ store.set('asrModel',e.target.value); asrPipe=null; };
+$('#resSel').value=String(store.get('res',1080));
+$('#resSel').onchange=()=>{ if(S.recording){ toast('Pare a gravação antes de mudar a qualidade.'); return; } if(stream) startCamera($('#camSel').value).catch(e=>toast(e.message)); else setCanvasRes(+$('#resSel').value); };
+$('#readPos').oninput=applyScroll;
+$('#mirrorChk').checked=store.get('mirror',true); $('#mirrorChk').onchange({target:$('#mirrorChk')});
+$('#lipHudChk').checked=store.get('lipHud',true);
+
+$('#startBtn').onclick=async()=>{
+  try{
+    await startCamera();
+    $('#start').classList.add('hidden');
+    if($('#lipHudChk').checked){ $('#lipHud').classList.remove('hidden'); loadLips().catch(()=>{}); }
+  }catch(e){ toast('Não foi possível acessar câmera/microfone: '+e.message, 6000); }
+};
+$('#importBtnStart').onclick=()=>{ $('#start').classList.add('hidden'); $('#dubModal').classList.remove('hidden'); };
+$('#importFile').onchange=e=>{ const f=e.target.files[0]; if(f) importVideo(f); e.target.value=''; };
+window.addEventListener('resize',applyScroll);
+
+/* ===================== Dubbing (100% gratuito) ===================== */
+if(!LANGS.some(l=>l[0]===S.srcLang)) S.srcLang='pt-BR';
+const TF_URL='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
+const PIPER_URL='https://esm.sh/@mintplex-labs/piper-tts-web@1.0.5';
+let tfLib=null, asrPipe=null, nllbPipe=null, piperLib=null;
+async function tf(){ if(!tfLib){ tfLib=await import(TF_URL); tfLib.env.allowLocalModels=false; } return tfLib; }
+const progCb = (label, status) => p => { if(p.status==='progress' && p.total) status(`${label}: baixando modelo ${Math.round(p.loaded/p.total*100)}% (${p.file})`); };
+
+/* Decode any video/audio blob to 16 kHz mono Float32Array for Whisper */
+async function blobTo16k(blob){
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const buf=await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
+  const off=new OfflineAudioContext(1, Math.ceil(buf.duration*16000), 16000);
+  const src=off.createBufferSource(); src.buffer=buf; src.connect(off.destination); src.start();
+  return { pcm:(await off.startRendering()).getChannelData(0), duration:buf.duration };
+}
+async function transcribe(recd, status){
+  const {pipeline}=await tf();
+  if(!asrPipe) asrPipe = await pipeline('automatic-speech-recognition', store.get('asrModel','Xenova/whisper-base'), {progress_callback:progCb('Whisper',status)});
+  status('Extraindo áudio…');
+  const {pcm, duration}=await blobTo16k(recd.files[0].blob);
+  if(!recd.duration) recd.duration=duration;
+  status('Transcrevendo (pode levar alguns minutos)…');
+  const out = await asrPipe(pcm, {language:{'pt-BR':'portuguese','en-US':'english','fr-FR':'french','es-ES':'spanish'}[recd.srcLang],
+    task:'transcribe', return_timestamps:true, chunk_length_s:30, stride_length_s:5});
+  const asr=(out.chunks||[{timestamp:[0,duration],text:out.text}])
+    .map(c=>({start:c.timestamp[0]??0, end:c.timestamp[1]??Math.min(duration,(c.timestamp[0]??0)+3), text:c.text.trim()})).filter(c=>c.text);
+  const lips=lipIntervals(recd.lipTimeline);
+  recd.segments = asr.map(s=>{
+    const ov=lips.filter(l=>l.end>=s.start-0.3&&l.start<=s.end+0.3); let {start,end}=s;
+    if(ov.length){ start=Math.max(start-0.3,Math.min(...ov.map(l=>l.start))); end=Math.min(end+0.3,Math.max(...ov.map(l=>l.end))); }
+    return {start,end,text:s.text,tr:''};
+  });
+}
+
+/* Translation chain: Chrome built-in (offline) -> MyMemory (free) -> NLLB in browser */
+async function translateOne(text, src, tgt, status){
+  const a=src.slice(0,2), b=tgt.slice(0,2);
+  if(a===b) return text;
+  try{
+    if('Translator' in self){
+      const key=a+b; translateOne.cache ??= {};
+      if(!translateOne.cache[key]){
+        const av=await Translator.availability({sourceLanguage:a,targetLanguage:b});
+        if(av!=='unavailable') translateOne.cache[key]=await Translator.create({sourceLanguage:a,targetLanguage:b});
+      }
+      if(translateOne.cache[key]) return await translateOne.cache[key].translate(text);
+    }
+  }catch(e){ console.warn('Chrome Translator',e); }
+  if(!translateOne.mmDown){
+    try{
+      const j=await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${a}|${b}`)).json();
+      const t=j.responseData?.translatedText;
+      if(j.responseStatus==200 && t && !/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(t)) return t;
+      translateOne.mmDown=true;
+    }catch{ translateOne.mmDown=true; }
+  }
+  const {pipeline}=await tf();
+  if(!nllbPipe){ status('Usando tradutor local (NLLB): primeiro download é grande…'); nllbPipe=await pipeline('translation','Xenova/nllb-200-distilled-600M',{progress_callback:progCb('NLLB',status)}); }
+  const o=await nllbPipe(text,{src_lang:NLLB[src],tgt_lang:NLLB[tgt]});
+  return o[0].translation_text;
+}
+/* ---- multi-language text per segment ---- */
+const NONE='none';
+const txt = (recd, s, lang) => !lang||lang===NONE ? '' : lang===recd.srcLang ? (s.text||'') : (s.trs?.[lang]||'');
+function neededLangs(recd){ return [...new Set([recd.dubLang, recd.subLang])].filter(l=>l && l!==NONE && l!==recd.srcLang); }
+async function translateAll(recd, status){
+  const langs=neededLangs(recd);
+  if(!langs.length) throw new Error('Escolha um idioma de dublagem ou de legenda diferente do original.');
+  for(const lang of langs){
+    let n=0;
+    for(const s of recd.segments){
+      s.trs ??= {};
+      if(!s.text?.trim()){ s.trs[lang]=''; continue; }
+      n++; if(s.trs[lang]) continue;
+      status(`Traduzindo para ${langName(lang)} ${n}/${recd.segments.length}…`);
+      s.trs[lang] = await translateOne(s.text, recd.srcLang, lang, status);
+    }
+  }
+}
+const hasAudio = recd => recd.audioLang===recd.dubLang && recd.segments.some(s=>s.audio);
+
+/* Free neural voices (Piper) for the exported file */
+async function synthAll(recd, voiceId, status){
+  const lang=recd.dubLang;
+  if(!lang||lang===NONE) throw new Error('Escolha um idioma de dublagem.');
+  if(!recd.segments.some(s=>txt(recd,s,lang).trim())) throw new Error('Traduza primeiro (passo 2).');
+  if(!piperLib) piperLib=await import(PIPER_URL);
+  let n=0;
+  for(const s of recd.segments){
+    const t=txt(recd,s,lang); s.audio=null; s.rate=null;
+    if(!t.trim()) continue;
+    status(`Gerando voz ${++n}… (o primeiro trecho baixa a voz)`);
+    const wav = await piperLib.predict({text:t, voiceId}, p=>p.total&&status(`Baixando voz ${Math.round(p.loaded/p.total*100)}%`));
+    s.audio=URL.createObjectURL(wav);
+    s.ttsDur = await new Promise(res=>{ const a=new Audio(s.audio); a.onloadedmetadata=()=>res(a.duration); a.onerror=()=>res(0); });
+    s.rate = clamp(s.ttsDur/Math.max(0.3,s.end-s.start), 0.75, 1.6);
+  }
+  recd.voice=voiceId; recd.audioLang=lang;
+}
+function estimateSysTTS(t,s){ return clamp((t.length/14)/Math.max(0.3,s.end-s.start),0.6,2); }
+const activeSeg = (recd,t) => recd.segments.find(s=>t>=s.start && t<=s.end+0.25);
+
+/* Preview: dubbing (system voice, or Piper if generated) + subtitles over the video */
+function playDub(recd, video, subEl, origVol){
+  const dub = recd.dubLang && recd.dubLang!==NONE, piper=hasAudio(recd);
+  const fired=new Set(); let raf;
+  if(!video._g){ const ac=new (window.AudioContext||window.webkitAudioContext)(); video._g=ac.createGain(); ac.createMediaElementSource(video).connect(video._g).connect(ac.destination); video._ac=ac; }
+  video._ac.resume(); video._g.gain.value = dub?origVol:1;
+  speechSynthesis.cancel(); video.currentTime=0; video.play();
+  const tick=()=>{
+    const t=video.currentTime;
+    if(dub) recd.segments.forEach((s,i)=>{
+      const line=txt(recd,s,recd.dubLang);
+      if(!line || fired.has(i) || t<s.start-0.02 || t>=s.end) return; fired.add(i);
+      if(piper && s.audio){ const a=new Audio(s.audio); a.preservesPitch=true; a.playbackRate=s.rate||1; a.play(); }
+      else { const u=new SpeechSynthesisUtterance(line); u.lang=recd.dubLang; u.rate=estimateSysTTS(line,s);
+             const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-').startsWith(recd.dubLang.slice(0,2))); if(v) u.voice=v; speechSynthesis.speak(u); }
+    });
+    const cur=activeSeg(recd,t); subEl.textContent = cur ? txt(recd,cur,recd.subLang) : '';
+    subEl.className='subov '+(recd.exp?.subPos||'bottom');
+    if(!video.paused && !video.ended) raf=requestAnimationFrame(tick);
+  };
+  raf=requestAnimationFrame(tick);
+  video.onpause=()=>{ cancelAnimationFrame(raf); speechSynthesis.cancel(); video._g.gain.value=1; subEl.textContent=''; };
+}
+
+/* Subtitle drawing (burned into the video) */
+function wrapLines(x, text, maxW){
+  const out=[]; let line='';
+  for(const w of text.split(/\s+/)){ const t=line?line+' '+w:w; if(x.measureText(t).width>maxW && line){ out.push(line); line=w; } else line=t; }
+  if(line) out.push(line); return out;
+}
+function drawSub(x, W, H, text, pos){
+  if(!text) return;
+  const fs=Math.round(Math.min(W,H)*0.058);
+  x.font=`800 ${fs}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+  x.textAlign='center'; x.textBaseline='middle'; x.lineJoin='round';
+  const lines=wrapLines(x,text,W*0.86), lh=fs*1.22, block=lines.length*lh;
+  const cy = pos==='top' ? H*0.12+block/2 : pos==='middle' ? H/2 : H*0.88-block/2;
+  lines.forEach((l,i)=>{
+    const y=cy-block/2+lh*(i+0.5);
+    x.lineWidth=fs*0.18; x.strokeStyle='rgba(0,0,0,.9)'; x.strokeText(l,W/2,y);
+    x.fillStyle='#fff'; x.fillText(l,W/2,y);
+  });
+}
+
+/* HD export: any orientation / resolution, chosen dubbing + subtitle language */
+async function exportVideo(recd, opt, onProg){
+  const dub = recd.dubLang && recd.dubLang!==NONE;
+  const subs = opt.burn && recd.subLang && recd.subLang!==NONE;
+  if(dub && !hasAudio(recd)) throw new Error(`Gere as vozes em ${langName(recd.dubLang)} (passo 3) antes de exportar, ou escolha “Sem dublagem”.`);
+  if(subs && !recd.segments.some(s=>txt(recd,s,recd.subLang))) throw new Error(`Não há legendas em ${langName(recd.subLang)}. Traduza primeiro (passo 2).`);
+  const want = opt.orient==='v'?'9:16':'16:9';
+  const f = recd.files.find(x=>x.label===want) || recd.files[0];
+  const v=document.createElement('video'); v.src=f.url; v.playsInline=true; v.preload='auto';
+  await new Promise((r,j)=>{ v.onloadeddata=r; v.onerror=()=>j(new Error('Não foi possível abrir o vídeo.')); });
+  const vw=v.videoWidth, vh=v.videoHeight;
+  let W,H; const R=+opt.res;
+  if(opt.orient==='orig'){ const sc=R/Math.min(vw,vh); W=vw*sc; H=vh*sc; }
+  else if(opt.orient==='v'){ W=R; H=Math.round(R*16/9); } else { W=Math.round(R*16/9); H=R; }
+  W=Math.round(W/2)*2; H=Math.round(H/2)*2;
+  const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+  x.imageSmoothingQuality='high';
+  const draw=()=>{
+    if(opt.fit==='contain'){
+      const sb=Math.max(W/vw,H/vh); x.filter='blur(40px) brightness(.6)'; x.drawImage(v,(W-vw*sb)/2,(H-vh*sb)/2,vw*sb,vh*sb); x.filter='none';
+      const s=Math.min(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);
+    } else { const s=Math.max(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s); }
+    if(subs){ const cur=activeSeg(recd,v.currentTime); if(cur) drawSub(x,W,H,txt(recd,cur,recd.subLang),opt.subPos); }
+  };
+  const ac=new AudioContext(); const dest=ac.createMediaStreamDestination();
+  const g=ac.createGain(); g.gain.value=dub?opt.origVol:1; ac.createMediaElementSource(v).connect(g).connect(dest);
+  const auds = dub ? recd.segments.filter(s=>s.audio).map(s=>{ const a=new Audio(s.audio); a.preservesPitch=true; a.playbackRate=s.rate||1; ac.createMediaElementSource(a).connect(dest); return {s,a,done:false}; }) : [];
+  const out=new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const mime=pickMime(); const r=new MediaRecorder(out, mime?{mimeType:mime,videoBitsPerSecond:bitrateFor(W,H),audioBitsPerSecond:192000}:undefined);
+  const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  const stopped=new Promise(res=>r.onstop=res);
+  await ac.resume(); r.start(500); await v.play();
+  const total = recd.duration || (isFinite(v.duration)?v.duration:0) || 1;
+  await new Promise(res=>{
+    const step=()=>{
+      draw();
+      for(const o of auds) if(!o.done && v.currentTime>=o.s.start-0.02){ o.done=true; o.a.play(); }
+      onProg?.(v.currentTime/total);
+      if(v.ended) res(); else requestAnimationFrame(step);
+    };
+    step(); v.onended=res;
+  });
+  await new Promise(r2=>setTimeout(r2,700));
+  r.stop(); await stopped; ac.close();
+  return {blob:new Blob(chunks,{type:r.mimeType}), W, H};
+}
+function toSRT(recd, lang){
+  const ts=s=>{ const ms=Math.round(s*1000), h=Math.floor(ms/3.6e6), m=Math.floor(ms/6e4)%60, sec=Math.floor(ms/1000)%60;
+    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')},${String(ms%1000).padStart(3,'0')}`; };
+  return recd.segments.filter(s=>txt(recd,s,lang)).map((s,i)=>`${i+1}\n${ts(s.start)} --> ${ts(s.end)}\n${txt(recd,s,lang)}\n`).join('\n');
+}
+function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); }
+const ext = b => b.type.includes('mp4')?'mp4':'webm';
+const safe = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w\-]+/g,'_');
+
+/* Import existing video: lip reading over the file */
+async function importVideo(file){
+  const url=URL.createObjectURL(file);
+  const recd={id:Date.now(), name:file.name.replace(/\.\w+$/,''), files:[{label:'original', blob:file, url}], lipTimeline:[], segments:[], srcLang:S.srcLang, duration:0};
+  S.recordings.unshift(recd); renderRecordings();
+  try{
+    await loadLips();
+    toast('Analisando movimentos labiais do vídeo…', 8000);
+    const v=document.createElement('video'); v.src=url; v.muted=true; v.playsInline=true;
+    await new Promise(r=>v.onloadeddata=r);
+    recd.files[0].label = v.videoHeight>v.videoWidth?'9:16':'16:9';
+    await v.play();
+    await new Promise(res=>{
+      let lastT=-1;
+      const step=()=>{
+        if(v.currentTime!==lastT){ lastT=v.currentTime; const r=processLips(v, performance.now()); if(r) recd.lipTimeline.push({t:v.currentTime, ...r}); }
+        if(v.ended) res(); else requestAnimationFrame(step);
+      };
+      step(); v.onended=res;
+    });
+    recd.duration=v.duration;
+  }catch(e){ toast('Leitura labial indisponível: '+e.message); }
+  recd.segments = lipIntervals(recd.lipTimeline).map(l=>({start:l.start,end:l.end,text:'',tr:''}));
+  toast(`${recd.segments.length} trechos de fala detectados pelos lábios. Clique em “Transcrever”.`, 5000);
+  renderRecordings();
+}
+
+const opts = (list, sel) => list.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${n}</option>`).join('');
+const esc = t => (t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function renderRecordings(){
+  const box=$('#recList');
+  if(!S.recordings.length){ box.innerHTML='<p class="note">Nenhuma gravação ainda. Grave pelo botão vermelho ou importe um vídeo.</p>'; return; }
+  box.innerHTML='';
+  S.recordings.forEach(recd=>{
+    const el=document.createElement('div'); el.className='rec';
+    const dur=recd.duration||1;
+    recd.dubLang ??= recd.srcLang==='en-US'?'pt-BR':'en-US';
+    recd.subLang ??= recd.dubLang;
+    const ex=recd.exp||(recd.exp={orient:recd.files[0].label==='9:16'?'v':'h', res:'1080', fit:'cover', burn:true, subPos:'bottom'});
+    const dub=recd.dubLang!==NONE, sub=recd.subLang!==NONE;
+    const cols=[...new Set([recd.dubLang, recd.subLang])].filter(l=>l!==NONE && l!==recd.srcLang);
+    const voices = dub ? PIPER_VOICES[recd.dubLang] : [];
+    el.innerHTML=`
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <b>${esc(recd.name)}</b><span class="note">${fmtT(recd.duration||0)} · ${recd.files.map(f=>f.label).join(' + ')}</span>
+      </div>
+      <div class="actions">${recd.files.map((f,i)=>`<button class="btn" data-show="${i}">▶ ${f.label}</button>`).join('')}</div>
+      <div class="vwrap"><video controls playsinline src="${recd.files[0].url}"></video><div class="subov bottom" data-sub></div></div>
+      <div class="timeline" title="Verde = lábios em movimento · Vermelho = trechos de fala">
+        ${lipIntervals(recd.lipTimeline).map(l=>`<i style="left:${l.start/dur*100}%;width:${(l.end-l.start)/dur*100}%"></i>`).join('')}
+        ${recd.segments.map(s=>`<b style="left:${s.start/dur*100}%;width:${(s.end-s.start)/dur*100}%"></b>`).join('')}
+      </div>
+      <h3>Idiomas</h3>
+      <div class="grid2">
+        <div><label class="f">Idioma original (falado no vídeo)</label><select data-src>${opts(LANGS,recd.srcLang)}</select></div>
+        <div><label class="f">🔊 Idioma da dublagem</label><select data-dub>${opts([[NONE,'Sem dublagem (áudio original)'],...LANGS.filter(l=>l[0]!==recd.srcLang)],recd.dubLang)}</select></div>
+        <div><label class="f">💬 Idioma das legendas</label><select data-subl>${opts([[NONE,'Sem legendas'],...LANGS],recd.subLang)}</select></div>
+        ${dub?`<div><label class="f">Voz da dublagem (${langName(recd.dubLang)})</label><select data-voice>${opts(voices,recd.voice)}</select></div>`:'<div></div>'}
+        ${dub?`<div><label class="f">Volume do áudio original sob a dublagem</label><input type="range" data-orig min="0" max="100" value="${recd.origVol??8}"></div>`:''}
+      </div>
+      <div class="actions">
+        <button class="btn" data-act="asr">1 · Transcrever</button>
+        <button class="btn" data-act="tr" ${cols.length?'':'disabled'}>2 · Traduzir${cols.length?' ('+cols.map(l=>l.slice(0,2).toUpperCase()).join(', ')+')':''}</button>
+        ${dub?'<button class="btn" data-act="tts">3 · Gerar vozes</button>':''}
+        <button class="btn pri" data-act="play">▶ Pré-visualizar</button>
+        <button class="btn" data-act="srt" ${sub?'':'disabled'}>Legendas .srt</button>
+        <button class="btn" data-act="del">🗑</button>
+      </div>
+      <div class="note" data-status></div>
+      <div class="segs">${recd.segments.length ? `
+        <div class="seg head" style="--cols:${cols.length+1}"><span></span><span>Original · ${langName(recd.srcLang)}</span>${cols.map(l=>`<span>${langName(l)} ${l===recd.dubLang?'🔊':''}${l===recd.subLang?'💬':''}</span>`).join('')}</div>`+
+        recd.segments.map((s,i)=>`
+        <div class="seg" style="--cols:${cols.length+1}">
+          <span class="t">${fmtT(s.start)}<br>${fmtT(s.end)}</span>
+          <textarea data-i="${i}" data-l="${recd.srcLang}" placeholder="Fala original">${esc(s.text)}</textarea>
+          ${cols.map(l=>`<textarea data-i="${i}" data-l="${l}" placeholder="${langName(l)}">${esc(s.trs?.[l])}</textarea>`).join('')}
+          ${hasAudio(recd)&&s.rate?`<span class="fit">Sincronia labial: voz ${s.ttsDur.toFixed(1)}s → boca ${(s.end-s.start).toFixed(1)}s (velocidade ×${s.rate.toFixed(2)})${s.rate>=1.55||s.rate<=0.78?' ⚠ encurte ou alongue o texto':''}</span>`:''}
+        </div>`).join('') : '<p class="note">Sem trechos ainda. Clique em “Transcrever”.</p>'}</div>
+      <h3>Exportar em alta definição</h3>
+      <div class="grid2">
+        <div><label class="f">Formato</label><select data-x="orient">${opts([['h','Horizontal 16:9'],['v','Vertical 9:16'],['orig','Proporção original']],ex.orient)}</select></div>
+        <div><label class="f">Resolução</label><select data-x="res">${opts([['720','HD 720p'],['1080','Full HD 1080p'],['1440','2K 1440p'],['2160','4K 2160p']],ex.res)}</select></div>
+        <div><label class="f">Enquadramento</label><select data-x="fit">${opts([['cover','Preencher (corta as bordas)'],['contain','Inteiro com fundo desfocado']],ex.fit)}</select></div>
+        <div><label class="f">Posição da legenda</label><select data-x="subPos">${opts([['bottom','Embaixo'],['middle','No meio'],['top','Em cima']],ex.subPos)}</select></div>
+      </div>
+      <label class="check"><input type="checkbox" data-burn ${ex.burn?'checked':''} ${sub?'':'disabled'}> Gravar as legendas na imagem do vídeo${sub?` (${langName(recd.subLang)})`:' (escolha um idioma de legenda)'}</label>
+      <p class="note">Vai exportar: áudio <b>${dub?'dublado em '+langName(recd.dubLang):'original'}</b> · legendas <b>${sub&&ex.burn?'em '+langName(recd.subLang)+' na imagem':sub?'só no arquivo .srt':'nenhuma'}</b>.</p>
+      <div class="actions"><button class="btn pri" data-act="exp">⬇ Exportar vídeo</button></div>
+      <p class="note">O vídeo é renderizado em tempo real, então a exportação leva o mesmo tempo que a duração do vídeo. Deixe a aba aberta até terminar. O arquivo sai em MP4 quando o navegador suporta (Chrome e Safari recentes) e em WebM nos demais.</p>`;
+    const status=el.querySelector('[data-status]'), vid=el.querySelector('video'), st=t=>status.textContent=t;
+    const on=(sel,ev,fn)=>{ const n=el.querySelector(sel); if(n) n[ev]=fn; };
+    el.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>{ vid.src=recd.files[+b.dataset.show].url; });
+    on('[data-src]','onchange',e=>{ recd.srcLang=e.target.value; if(recd.dubLang===recd.srcLang) recd.dubLang=NONE; renderRecordings(); });
+    on('[data-dub]','onchange',e=>{ recd.dubLang=e.target.value; recd.voice=null; renderRecordings(); });
+    on('[data-subl]','onchange',e=>{ recd.subLang=e.target.value; renderRecordings(); });
+    on('[data-voice]','onchange',e=>{ recd.voice=e.target.value; });
+    on('[data-orig]','oninput',e=>recd.origVol=+e.target.value);
+    on('[data-burn]','onchange',e=>{ ex.burn=e.target.checked; renderRecordings(); });
+    el.querySelectorAll('[data-x]').forEach(s=>s.onchange=()=>{ ex[s.dataset.x]=s.value; });
+    el.querySelectorAll('.seg textarea').forEach(t=>t.oninput=()=>{
+      const s=recd.segments[+t.dataset.i], l=t.dataset.l;
+      if(l===recd.srcLang){ s.text=t.value; } else { s.trs ??= {}; s.trs[l]=t.value; }
+      if(l===recd.dubLang){ s.audio=null; s.rate=null; }
+    });
+    const orig=()=>(recd.origVol??8)/100;
+    const run=async(label,fn)=>{ st(label+'…'); el.querySelectorAll('.btn').forEach(b=>b.disabled=true);
+      try{ await fn(); renderRecordings(); toast(label+' ✔'); }catch(e){ console.error(e); st('⚠ '+(e.message||e)); el.querySelectorAll('.btn').forEach(b=>b.disabled=false); } };
+    on('[data-act=asr]','onclick',()=>run('Transcrição',()=>transcribe(recd,st)));
+    on('[data-act=tr]','onclick',()=>run('Tradução',async()=>{
+      if(!recd.segments.some(s=>s.text)) throw new Error('Não há texto para traduzir. Transcreva primeiro ou digite as falas.');
+      await translateAll(recd, st); }));
+    on('[data-act=tts]','onclick',()=>run('Vozes',()=>synthAll(recd, el.querySelector('[data-voice]').value, st)));
+    on('[data-act=play]','onclick',()=>playDub(recd, vid, el.querySelector('[data-sub]'), orig()));
+    on('[data-act=exp]','onclick',()=>run('Exportação',async()=>{
+      const {blob,W,H}=await exportVideo(recd, {...ex, origVol:orig()}, p=>st(`Renderizando… ${Math.min(100,p*100).toFixed(0)}%`));
+      const tag=[recd.dubLang!==NONE?'dub-'+recd.dubLang.slice(0,2):'audio-original', recd.subLang!==NONE&&ex.burn?'leg-'+recd.subLang.slice(0,2):''].filter(Boolean).join('_');
+      download(blob, `${safe(recd.name)}_${tag}_${W}x${H}.${ext(blob)}`);
+    }));
+    on('[data-act=srt]','onclick',()=>{
+      if(!recd.segments.some(s=>txt(recd,s,recd.subLang))){ st(`⚠ Não há legendas em ${langName(recd.subLang)}. Transcreva/traduza primeiro.`); return; }
+      download(new Blob([toSRT(recd,recd.subLang)],{type:'text/plain'}), `${safe(recd.name)}_${recd.subLang}.srt`);
+    });
+    on('[data-act=del]','onclick',()=>{ if(confirm('Excluir esta gravação?')){ S.recordings=S.recordings.filter(r=>r!==recd); renderRecordings(); } });
+    box.append(el);
+  });
+}
+
+/* ===================== Boot ===================== */
+setCanvasRes(store.get('res',1080)); setSpeed(S.speed); renderScript(); updateUI(); requestAnimationFrame(loop);
+speechSynthesis?.getVoices();
+</script>
+</body>
+</html>
