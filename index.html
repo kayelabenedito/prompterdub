@@ -212,7 +212,12 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
   <p class="note">Tudo é gratuito e não precisa de chave. Os modelos são baixados uma vez e ficam guardados no navegador.<br>
   • <b>Transcrição:</b> Whisper roda no navegador e também transcreve vídeos importados.<br>
   • <b>Tradução:</b> tenta primeiro o tradutor embutido do Chrome (offline). Depois o MyMemory (cerca de 5.000 caracteres por dia). Por último, o modelo NLLB, que roda no navegador (download grande, só usado se os outros falharem).<br>
-  • <b>Voz:</b> a pré-visualização usa a voz do sistema. O vídeo exportado usa vozes Piper geradas no navegador.</p>
+  • <b>Voz:</b> Kokoro, uma voz natural gerada no próprio aparelho (cerca de 90 MB na primeira vez). Piper fica como reserva.</p>
+  <h3>Vozes mais humanas: ElevenLabs (opcional)</h3>
+  <label class="f">Chave da API ElevenLabs</label>
+  <input type="password" id="elKey" placeholder="Cole aqui a sua chave (fica salva só neste aparelho)" autocomplete="off">
+  <div class="actions"><button class="btn" id="elTest">Verificar chave e carregar vozes</button><span class="note" id="elStatus" style="align-self:center"></span></div>
+  <p class="note">1. Crie uma conta grátis em elevenlabs.io (cerca de 10 minutos de áudio por mês).<br>2. Abra o seu perfil, entre em <b>API Keys</b>, crie uma chave e cole acima.<br>3. Na dublagem, escolha o motor <b>ElevenLabs</b>. Se você clonar a sua voz no site deles (plano pago), ela aparece na lista como “sua voz clonada”.</p>
   <div class="actions"><button class="btn pri" data-close>Pronto</button></div>
 </div></div>
 
@@ -645,6 +650,11 @@ $('#lipHudChk').onchange=e=>{ $('#lipHud').classList.toggle('hidden',!e.target.c
 $('#srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('#srcLang').value=S.srcLang;
 $('#srcLang').onchange=e=>{ S.srcLang=e.target.value; store.set('srcLang',S.srcLang); if(rec){ stopRecognition(); if(S.voice) startRecognition(); } };
+$('#elKey').value=store.get('elKey','');
+$('#elKey').onchange=e=>{ store.set('elKey',e.target.value.trim()); };
+$('#elTest').onclick=async()=>{ store.set('elKey',$('#elKey').value.trim()); $('#elStatus').textContent='Verificando…';
+  try{ const v=await loadElevenVoices(); $('#elStatus').textContent=`✔ ${v.length} vozes carregadas`; renderRecordings(); }
+  catch(e){ $('#elStatus').textContent='⚠ '+e.message; } };
 $('#asrModel').value=store.get('asrModel','Xenova/whisper-base');
 $('#asrModel').onchange=e=>{ store.set('asrModel',e.target.value); asrPipe=null; };
 $('#resSel').value=String(store.get('res',1080));
@@ -801,11 +811,83 @@ function encodeWAV(pcm, sr){
   return new Blob([b],{type:'audio/wav'});
 }
 
-/* ---------- Free voices: Piper (natural) → fallback MMS-TTS (Transformers.js) ---------- */
+/* ---------- Voices ---------- */
+const KOKORO_VOICES={
+  'en-US':[['af_heart','Heart (feminina, a mais natural)'],['af_bella','Bella (feminina)'],['am_michael','Michael (masculina)'],['am_fenrir','Fenrir (masculina)'],['am_puck','Puck (masculina, jovem)'],['bf_emma','Emma (britânica)'],['bm_george','George (britânico)']],
+  'pt-BR':[['pf_dora','Dora (feminina)'],['pm_alex','Alex (masculina)'],['pm_santa','Santa (masculina, grave)']],
+  'fr-FR':[['ff_siwis','Siwis (feminina)']],
+  'es-ES':[['ef_dora','Dora (feminina)'],['em_alex','Alex (masculina)'],['em_santa','Santa (masculina, grave)']]
+};
+const ENGINES=()=>[['kokoro','Kokoro: natural e grátis'],['eleven','ElevenLabs: a mais humana'+(store.get('elKey','')?'':' (precisa de chave)')],['piper','Piper: leve e rápida']];
+function voicesFor(engine, lang){
+  if(engine==='eleven'){ const v=store.get('elVoices',[]); return v.length?v.map(x=>[x.id,x.name]):[['','Adicione a chave em Ajustes']]; }
+  if(engine==='piper') return PIPER_VOICES[lang]||[];
+  return KOKORO_VOICES[lang]||[];
+}
+
+/* Kokoro-82M (runs on the device). English uses its own phonemizer; PT/FR/ES use espeak-ng (from Piper) */
+const KOKORO_URL='https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';
+const PHONEMIZE_URL='https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/dist/piper-o91UDS6e.js';
+const ESPEAK={'pt-BR':'pt-br','fr-FR':'fr','es-ES':'es'};
+let kokoro=null, kokoroLoading=null, phonFactory=null;
+async function getKokoro(status){
+  if(kokoro) return kokoro;
+  if(!kokoroLoading) kokoroLoading=(async()=>{
+    const {KokoroTTS}=await import(KOKORO_URL);
+    return await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8', device:'wasm', progress_callback:progCb('Voz Kokoro (~90 MB, só na 1ª vez)',status)});
+  })();
+  try{ kokoro=await kokoroLoading; } finally { kokoroLoading=null; }
+  return kokoro;
+}
+async function espeakPhonemes(text, lang){
+  if(!phonFactory) phonFactory=(await import(PHONEMIZE_URL)).createPiperPhonemize;
+  return await new Promise(async(res,rej)=>{
+    const t=setTimeout(()=>rej(new Error('fonemas: tempo esgotado')),60000);
+    try{
+      const m=await phonFactory({ print:d=>{ clearTimeout(t); try{ res(JSON.parse(d).phonemes.join('')); }catch(e){ rej(e); } },
+        printErr:e=>console.warn('[espeak]',e),
+        locateFile:u=>u.endsWith('.wasm')?PIPER_WASM.piperWasm:u.endsWith('.data')?PIPER_WASM.piperData:u });
+      m.callMain(['-l',lang,'--input',JSON.stringify([{text}]),'--espeak_data','/espeak-ng-data']);
+    }catch(e){ clearTimeout(t); rej(e); }
+  });
+}
+async function kokoroPCM(text, lang, voice, speed, status){
+  const k=await getKokoro(status);
+  let a;
+  if(lang==='en-US') a=await k.generate(text,{voice, speed});
+  else { const ph=await espeakPhonemes(text, ESPEAK[lang]); const {input_ids}=k.tokenizer(ph,{truncation:true}); a=await k.generate_from_ids(input_ids,{voice, speed}); }
+  return {pcm:a.audio, sr:a.sampling_rate};
+}
+
+/* ElevenLabs (optional, user's own key; free plan ≈ 10 min/month) */
+async function elevenPCM(text, voice, ctx){
+  const key=store.get('elKey','');
+  if(!key) throw new Error('Adicione a chave da ElevenLabs em Ajustes.');
+  if(!voice) throw new Error('Escolha uma voz da ElevenLabs.');
+  const r=await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`,{method:'POST',
+    headers:{'xi-api-key':key,'Content-Type':'application/json','Accept':'audio/mpeg'},
+    body:JSON.stringify({text, model_id:'eleven_multilingual_v2', previous_text:ctx.prev||undefined, next_text:ctx.next||undefined,
+      voice_settings:{stability:0.45, similarity_boost:0.8, style:0.2, use_speaker_boost:true}})});
+  if(!r.ok){ const t=await r.text().catch(()=> '');
+    throw new Error(r.status===401?'Chave da ElevenLabs inválida.':(r.status===429||/quota|credits/i.test(t))?'Limite da ElevenLabs atingido neste mês.':'ElevenLabs '+r.status+': '+t.slice(0,160)); }
+  const b=await AC().decodeAudioData(await r.arrayBuffer());
+  return {pcm:b.getChannelData(0), sr:b.sampleRate};
+}
+async function loadElevenVoices(){
+  const key=store.get('elKey',''); if(!key) throw new Error('Cole a chave primeiro.');
+  const r=await fetch('https://api.elevenlabs.io/v1/voices',{headers:{'xi-api-key':key}});
+  if(!r.ok) throw new Error(r.status===401?'Chave inválida.':'Erro '+r.status);
+  const j=await r.json();
+  const v=(j.voices||[]).map(x=>({id:x.voice_id, name:`${x.name}${x.category==='cloned'?' (sua voz clonada)':''}${x.labels?.gender?' · '+(x.labels.gender==='female'?'feminina':x.labels.gender==='male'?'masculina':x.labels.gender):''}`}))
+    .sort((a,b)=>(b.name.includes('clonada')-a.name.includes('clonada'))||a.name.localeCompare(b.name));
+  store.set('elVoices',v); return v;
+}
+
+/* Piper → MMS (older, lighter voices) */
 let piperBroken=false, mmsPipes={};
 const MMS={'pt-BR':'por','en-US':'eng','fr-FR':'fra','es-ES':'spa'};
 const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error(msg)),ms))]);
-async function synthOne(text, lang, voiceId, status){
+async function piperOrMMS(text, lang, voiceId, status){
   if(!piperBroken){
     try{
       if(!piperLib) piperLib=await withTimeout(import(PIPER_URL),60000,'tempo esgotado ao carregar Piper');
@@ -816,32 +898,53 @@ async function synthOne(text, lang, voiceId, status){
           progress:p=>p.total&&p.url&&!String(p.url).startsWith('tts:')&&status(`Baixando voz ${Math.round(p.loaded/p.total*100)}%`),
           logger:m=>console.log('[piper]',m) }), 240000, 'tempo esgotado ao baixar a voz Piper');
       }
-      return await withTimeout(piperSession.predict(text),120000,'tempo esgotado na voz Piper');
-    }catch(e){ console.warn('Piper falhou, usando MMS',e); piperBroken=true; piperSession=null; logDub('Voz Piper indisponível neste aparelho ('+(e.message||e)+'). Usando voz MMS.'); }
+      const wav=await withTimeout(piperSession.predict(text),120000,'tempo esgotado na voz Piper');
+      const b=await AC().decodeAudioData(await wav.arrayBuffer()); return {pcm:b.getChannelData(0), sr:b.sampleRate};
+    }catch(e){ console.warn('Piper falhou, usando MMS',e); piperBroken=true; piperSession=null; logDub('Voz Piper indisponível ('+(e.message||e)+'). Usando voz MMS.'); }
   }
   const {pipeline}=await tf();
   if(!mmsPipes[lang]) mmsPipes[lang]=await pipeline('text-to-speech',`Xenova/mms-tts-${MMS[lang]}`,{progress_callback:progCb('Voz MMS',status)});
   const o=await mmsPipes[lang](text);
-  return encodeWAV(o.audio, o.sampling_rate);
+  return {pcm:o.audio, sr:o.sampling_rate};
+}
+
+/* One segment, fitted to the time the lips move. Natural engines get a gentle fit to avoid a metallic sound */
+async function synthSeg(engine, text, lang, voice, segDur, ctx, status){
+  if(engine==='eleven'){
+    try{ return {...await elevenPCM(text, voice, ctx), lim:[0.88,1.18]}; }
+    catch(e){ logDub(e.message+' Usando Kokoro.'); toast(e.message+' Usando a voz Kokoro.',5000); engine='kokoro'; voice=KOKORO_VOICES[lang][0][0]; }
+  }
+  if(engine==='kokoro'){
+    try{
+      if(!KOKORO_VOICES[lang].some(v=>v[0]===voice)) voice=KOKORO_VOICES[lang][0][0];
+      let r=await kokoroPCM(text, lang, voice, 1, status);
+      const need=r.pcm.length/r.sr/segDur;
+      if(need>1.08 || need<0.92) r=await kokoroPCM(text, lang, voice, clamp(need,0.8,1.3), status); // native speed: no artefacts
+      return {...r, lim:[0.9,1.15]};
+    }catch(e){ console.warn(e); logDub('Voz Kokoro indisponível ('+(e.message||e)+'). Usando Piper.'); voice=(PIPER_VOICES[lang]||[[]])[0][0]; }
+  }
+  if(!(PIPER_VOICES[lang]||[]).some(v=>v[0]===voice)) voice=(PIPER_VOICES[lang]||[[]])[0][0];
+  return {...await piperOrMMS(text, lang, voice, status), lim:[0.8,1.35]};
 }
 async function synthAll(recd, voiceId, status){
-  const lang=recd.dubLang;
+  const lang=recd.dubLang, engine=recd.engine||'kokoro';
   if(!lang||lang===NONE) throw new Error('Escolha um idioma de dublagem.');
-  if(!recd.segments.some(s=>txt(recd,s,lang).trim())) throw new Error('Traduza primeiro (passo 2).');
-  const ac=AC(); let n=0; const total=recd.segments.filter(s=>txt(recd,s,lang).trim()).length;
-  for(const s of recd.segments){
-    const t=txt(recd,s,lang); s.audio=null; s.buf=null; s.rate=null;
+  const list=recd.segments.map(s=>txt(recd,s,lang));
+  if(!list.some(t=>t.trim())) throw new Error('Traduza primeiro (passo 2).');
+  const ac=AC(); let n=0; const total=list.filter(t=>t.trim()).length;
+  for(const [i,s] of recd.segments.entries()){
+    const t=list[i]; s.audio=null; s.buf=null; s.rate=null;
     if(!t.trim()) continue;
-    status(`Gerando voz ${++n}/${total}… (a primeira vez baixa o modelo de voz)`);
-    const wav=await synthOne(t, lang, voiceId, status);
-    const raw=await ac.decodeAudioData(await wav.arrayBuffer());
-    s.ttsDur=raw.duration;
-    s.rate=clamp(raw.duration/Math.max(0.3,s.end-s.start), 0.7, 1.6);
-    const data=timeStretch(raw.getChannelData(0), s.rate);
-    s.buf=ac.createBuffer(1, data.length, raw.sampleRate); s.buf.copyToChannel?s.buf.copyToChannel(data,0):s.buf.getChannelData(0).set(data);
-    s.audio=URL.createObjectURL(wav);
+    status(`Gerando voz ${++n}/${total}… (na 1ª vez baixa o modelo de voz)`);
+    const segDur=Math.max(0.3,s.end-s.start);
+    const {pcm,sr,lim}=await synthSeg(engine, t, lang, voiceId, segDur, {prev:list[i-1]||'', next:list[i+1]||''}, status);
+    s.ttsDur=pcm.length/sr;
+    s.rate=clamp(s.ttsDur/segDur, lim[0], lim[1]);
+    const data=timeStretch(pcm instanceof Float32Array?pcm:Float32Array.from(pcm), s.rate);
+    s.buf=ac.createBuffer(1, data.length, sr); s.buf.getChannelData(0).set(data);
+    s.audio=true;
   }
-  recd.voice=voiceId; recd.audioLang=lang;
+  recd.voice=voiceId; recd.audioLang=lang; recd.audioEngine=engine;
 }
 function estimateSysTTS(t,s){ return clamp((t.length/14)/Math.max(0.3,s.end-s.start),0.6,2); }
 const activeSeg = (recd,t) => recd.segments.find(s=>t>=s.start && t<=s.end+0.25);
@@ -961,6 +1064,7 @@ function logDub(m){ dubLog.push(new Date().toLocaleTimeString('pt-BR')+' · '+m)
 async function autoDub(recd, voiceId, status){
   if(!recd.segments.some(s=>s.text?.trim())){ status('Passo 1/3: transcrevendo…'); await transcribe(recd,status); }
   if(!recd.segments.some(s=>s.text?.trim())) throw new Error('Nenhuma fala foi encontrada no vídeo. Verifique se o áudio foi gravado ou digite as falas.');
+  if(isIOS && asrPipe){ try{ await asrPipe.dispose?.(); }catch{} asrPipe=null; }
   if(neededLangs(recd).length){ status('Passo 2/3: traduzindo…'); await translateAll(recd,status); }
   if(recd.dubLang && recd.dubLang!==NONE){ status('Passo 3/3: gerando vozes…'); await synthAll(recd,voiceId,status); }
 }
@@ -1039,7 +1143,8 @@ function renderRecordings(){
     const ex=recd.exp||(recd.exp={orient:recd.files[0].label==='9:16'?'v':'h', res:'1080', fit:'cover', burn:true, subPos:'bottom'});
     const dub=recd.dubLang!==NONE, sub=recd.subLang!==NONE;
     const cols=[...new Set([recd.dubLang, recd.subLang])].filter(l=>l!==NONE && l!==recd.srcLang);
-    const voices = dub ? PIPER_VOICES[recd.dubLang] : [];
+    recd.engine ??= store.get('engine','kokoro');
+    const voices = dub ? voicesFor(recd.engine, recd.dubLang) : [];
     el.innerHTML=`
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
         <b>${esc(recd.name)}</b><span class="note">${fmtT(recd.duration||0)} · ${recd.files.map(f=>f.label).join(' + ')}</span>
@@ -1055,7 +1160,8 @@ function renderRecordings(){
         <div><label class="f">Idioma original (falado no vídeo)</label><select data-src>${opts(LANGS,recd.srcLang)}</select></div>
         <div><label class="f">🔊 Idioma da dublagem</label><select data-dub>${opts([[NONE,'Sem dublagem (áudio original)'],...LANGS.filter(l=>l[0]!==recd.srcLang)],recd.dubLang)}</select></div>
         <div><label class="f">💬 Idioma das legendas</label><select data-subl>${opts([[NONE,'Sem legendas'],...LANGS],recd.subLang)}</select></div>
-        ${dub?`<div><label class="f">Voz da dublagem (${langName(recd.dubLang)})</label><select data-voice>${opts(voices,recd.voice)}</select></div>`:'<div></div>'}
+        ${dub?`<div><label class="f">Motor de voz</label><select data-engine>${opts(ENGINES(),recd.engine)}</select></div>
+        <div><label class="f">Voz da dublagem (${langName(recd.dubLang)})</label><select data-voice>${opts(voices,recd.voice)}</select></div>`:'<div></div>'}
         ${dub?`<div><label class="f">Volume do áudio original sob a dublagem</label><input type="range" data-orig min="0" max="100" value="${recd.origVol??8}"></div>`:''}
       </div>
       <div class="actions">
@@ -1098,6 +1204,7 @@ function renderRecordings(){
     on('[data-dub]','onchange',e=>{ recd.dubLang=e.target.value; recd.voice=null; renderRecordings(); });
     on('[data-subl]','onchange',e=>{ recd.subLang=e.target.value; renderRecordings(); });
     on('[data-voice]','onchange',e=>{ recd.voice=e.target.value; });
+    on('[data-engine]','onchange',e=>{ recd.engine=e.target.value; store.set('engine',recd.engine); recd.voice=null; renderRecordings(); });
     on('[data-orig]','oninput',e=>recd.origVol=+e.target.value);
     on('[data-burn]','onchange',e=>{ ex.burn=e.target.checked; renderRecordings(); });
     el.querySelectorAll('[data-x]').forEach(s=>s.onchange=()=>{ ex[s.dataset.x]=s.value; });
@@ -1113,7 +1220,7 @@ function renderRecordings(){
     on('[data-act=tr]','onclick',()=>run('Tradução',async()=>{
       if(!recd.segments.some(s=>s.text)) throw new Error('Não há texto para traduzir. Transcreva primeiro ou digite as falas.');
       await translateAll(recd, st); }));
-    const voiceSel=()=>el.querySelector('[data-voice]')?.value || (PIPER_VOICES[recd.dubLang]||[[]])[0][0];
+    const voiceSel=()=>el.querySelector('[data-voice]')?.value || (voicesFor(recd.engine,recd.dubLang)[0]||[''])[0];
     on('[data-act=auto]','onclick',()=>{ unlockAudio(); run('Dublagem automática',()=>autoDub(recd, voiceSel(), st)); });
     on('[data-act=tts]','onclick',()=>{ unlockAudio(); run('Vozes',()=>synthAll(recd, voiceSel(), st)); });
     on('[data-act=play]','onclick',()=>playDub(recd, vid, el.querySelector('[data-sub]'), orig()));
