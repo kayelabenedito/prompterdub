@@ -26,6 +26,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #prompterInner p{margin:0 0 .6em;font-weight:700;line-height:1.25;text-shadow:0 2px 6px #000,0 0 2px #000}
 #prompterInner .blk{color:#fff}
 #prompterInner .w.done{opacity:.45}
+#prompterInner .hl{color:#ffe14d}
+#prompterInner .pz{font-size:.45em;color:#ff7a7a;letter-spacing:.08em}
+#editFab{position:absolute;left:8px;top:8px;z-index:3;background:#000a;color:#fff;border-radius:20px;padding:6px 12px;font-size:13px}
+.sheet.editor{max-height:96vh}
+.edrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.edrow select{flex:1 1 160px;width:auto}
+.edrow .btn{padding:8px 11px;font-size:13px}
+#scriptInput{min-height:48vh;font-size:17px}
+.edstats{font-size:12px;color:var(--muted);margin:6px 0}
 #prompter.fade{-webkit-mask-image:linear-gradient(#000 0,#000 55%,transparent 85%);mask-image:linear-gradient(#000 0,#000 55%,transparent 85%)}
 #readLine{position:absolute;left:0;right:0;height:2px;background:#ff4d4d88}
 /* lip HUD */
@@ -117,6 +126,7 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
         <div id="lipBar"><i></i></div>
       </div>
       <div id="recDot" class="hidden">● 00:00</div>
+      <button id="editFab">✏️ Editar texto</button>
       <span class="badge">Em pé 9:16</span>
     </div>
     <div id="sideCol">
@@ -147,11 +157,29 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
 </div>
 
 <!-- TEXT -->
-<div class="modal hidden" id="textModal"><div class="sheet">
-  <h2>Roteiro <button class="x" data-close>✕</button></h2>
-  <p class="note">Escreva o roteiro. Linhas que começam com “Bloco” viram divisões. A rolagem por voz segue as palavras que você fala.</p>
-  <textarea id="scriptInput"></textarea>
-  <div class="actions"><button class="btn pri" id="saveText">Salvar</button><button class="btn" id="clearText">Limpar</button></div>
+<div class="modal hidden" id="textModal"><div class="sheet editor">
+  <h2>✏️ Editor do roteiro <button class="x" id="closeEditor">✕</button></h2>
+  <div class="edrow">
+    <select id="scriptSel" aria-label="Roteiro"></select>
+    <button class="btn" id="newScript">+ Novo</button>
+    <button class="btn" id="renScript">Renomear</button>
+    <button class="btn" id="dupScript">Duplicar</button>
+    <button class="btn" id="delScript" aria-label="Excluir roteiro">🗑</button>
+  </div>
+  <div class="edrow">
+    <button class="btn" data-ins="block">+ Bloco</button>
+    <button class="btn" data-ins="pause">⏸ Pausa</button>
+    <button class="btn" data-ins="hl">🖍 Destacar</button>
+    <button class="btn" id="undoBtn">↶ Desfazer</button>
+    <button class="btn" id="redoBtn">↷ Refazer</button>
+    <label class="btn">📂 Abrir .txt<input type="file" id="txtFile" accept=".txt,text/plain" hidden></label>
+    <button class="btn" id="exportTxt">⬇ Salvar .txt</button>
+    <button class="btn" id="clearText">Limpar</button>
+  </div>
+  <textarea id="scriptInput" spellcheck="true" placeholder="Escreva ou cole o seu roteiro aqui…"></textarea>
+  <div class="edstats" id="edStats"></div>
+  <p class="note">• Linhas que começam com <b>Bloco</b> viram divisões.<br>• <b>**texto**</b> aparece destacado em amarelo no teleprompter.<br>• Uma linha <b>[pausa]</b> faz a rolagem automática parar ali até você tocar em Continuar.<br>• Tudo é salvo automaticamente neste aparelho.</p>
+  <div class="actions"><button class="btn pri" id="saveText">✔ Usar no teleprompter</button></div>
 </div></div>
 
 <!-- SETTINGS -->
@@ -287,18 +315,24 @@ function drawCover(ctx, W, H){
 /* ===================== Teleprompter ===================== */
 const inner = $('#prompterInner');
 let words=[], wordPtr=0;
+let pauses=[];
 function renderScript(){
-  inner.innerHTML=''; words=[];
+  inner.innerHTML=''; words=[]; pauses=[];
   inner.style.fontSize = S.font+'px';
-  S.script.split(/\n{1,}/).forEach(par=>{
-    if(!par.trim()) return;
+  S.script.split(/\n+/).forEach(par=>{
+    const t=par.trim(); if(!t) return;
     const p=document.createElement('p');
-    if(/^\s*bloco\b/i.test(par)){ p.className='blk'; p.textContent=par.trim(); p.style.opacity='.9'; }
-    else par.split(/(\s+)/).forEach(tok=>{
-      if(!tok.trim()){ p.append(tok); return; }
-      const sp=document.createElement('span'); sp.className='w'; sp.textContent=tok; p.append(sp);
-      words.push({el:sp, n:norm(tok)});
-    });
+    if(/^\[pausa\]$/i.test(t)){ p.className='pz'; p.textContent='⏸ PAUSA'; pauses.push({el:p, done:false}); }
+    else if(/^bloco\b/i.test(t)){ p.className='blk'; p.textContent=t; p.style.opacity='.9'; }
+    else { let hl=false;
+      t.split(/(\*\*|\s+)/).forEach(tok=>{
+        if(tok==='**'){ hl=!hl; return; }
+        if(!tok) return;
+        if(!tok.trim()){ p.append(tok); return; }
+        const sp=document.createElement('span'); sp.className='w'+(hl?' hl':''); sp.textContent=tok; p.append(sp);
+        words.push({el:sp, n:norm(tok)});
+      });
+    }
     inner.append(p);
   });
   wordPtr=0; applyScroll();
@@ -452,7 +486,8 @@ function startRecording(){
   });
   liveSegments=[]; lipTimeline=[]; interimStart=null;
   S.recording=true; S.recPaused=false; recAccum=0; recResumeAt=performance.now();
-  if(SR) startRecognition();   // capture transcript for dubbing
+  if(isIOS){ if(S.voice){ S.voice=false; stopRecognition(); S.lip=true; loadLips().catch(()=>{}); toast('No iPhone, durante a gravação o texto segue os lábios (o microfone fica só para o vídeo).',5000); } }
+  else if(SR) startRecognition();   // capture transcript for dubbing
   if(!faceLM) loadLips().catch(()=>{});
   S.paused=false; updateUI();
 }
@@ -508,7 +543,11 @@ function loop(now){
       }
     } else if(S.lip){
       if(LIP.active) S.scrollY += pxs*dt;
-    } else S.scrollY += pxs*dt;
+    } else {
+      S.scrollY += pxs*dt;
+      const pz=pauses.find(x=>!x.done && x.el.offsetTop<=S.scrollY);
+      if(pz){ pz.done=true; S.scrollY=pz.el.offsetTop; S.paused=true; updateUI(); toast('⏸ Pausa no roteiro. Toque em Continuar.'); }
+    }
     S.scrollY = clamp(S.scrollY, 0, Math.max(0, inner.scrollHeight - 40));
   }
   applyScroll();
@@ -535,7 +574,7 @@ $('#lipBtn').onclick=async()=>{
 };
 $('#spdUp').onclick=()=>setSpeed(S.speed+1); $('#spdDown').onclick=()=>setSpeed(S.speed-1);
 $('#fUp').onclick=()=>setFont(S.font+3); $('#fDown').onclick=()=>setFont(S.font-3);
-$('#topBtn').onclick=()=>{ S.scrollY=0; wordPtr=0; scrollTarget=0; words.forEach(w=>w.el.classList.remove('done')); };
+$('#topBtn').onclick=()=>{ S.scrollY=0; wordPtr=0; scrollTarget=0; words.forEach(w=>w.el.classList.remove('done')); pauses.forEach(x=>x.done=false); };
 $('#pauseBtn').onclick=()=>{
   if(S.recording){
     S.recPaused=!S.recPaused;
@@ -547,9 +586,56 @@ $('#pauseBtn').onclick=()=>{
 $('#recBtn').onclick=()=> S.recording ? stopRecording() : startRecording();
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.modal').classList.add('hidden'));
 document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{ if(e.target===m) m.classList.add('hidden'); });
-$('#textBtn').onclick=()=>{ $('#scriptInput').value=S.script; $('#textModal').classList.remove('hidden'); };
-$('#saveText').onclick=()=>{ S.script=$('#scriptInput').value; store.set('script',S.script); renderScript(); S.scrollY=0; $('#textModal').classList.add('hidden'); };
-$('#clearText').onclick=()=>{ $('#scriptInput').value=''; };
+/* ---------- Script editor ---------- */
+let scripts=store.get('scripts',null);
+if(!Array.isArray(scripts)||!scripts.length) scripts=[{id:Date.now(), name:'Meu roteiro', text:S.script}];
+let curId=store.get('curScript',scripts[0].id); if(!scripts.some(x=>x.id===curId)) curId=scripts[0].id;
+const cur=()=>scripts.find(x=>x.id===curId);
+S.script=cur().text;
+const ta=$('#scriptInput'); let undoSt=[], redoSt=[], lastVal='', typingT, saveT;
+function saveScripts(){ store.set('scripts',scripts); store.set('curScript',curId); store.set('script',cur().text); }
+function fillScriptSel(){ $('#scriptSel').innerHTML=scripts.map(x=>`<option value="${x.id}"></option>`).join('');
+  [...$('#scriptSel').options].forEach((o,k)=>o.textContent=scripts[k].name); $('#scriptSel').value=String(curId); }
+function edStats(){
+  const body=ta.value.split(/\n/).filter(l=>!/^\s*(bloco\b|\[pausa\])/i.test(l)).join(' ').replace(/\*\*/g,'');
+  const n=(body.match(/\S+/g)||[]).length, secs=Math.round(n/150*60);
+  const blocks=(ta.value.match(/^\s*bloco\b/gim)||[]).length;
+  $('#edStats').textContent=`${n} palavras · ${blocks} blocos · ~${Math.floor(secs/60)}:${String(secs%60).padStart(2,'0')} de leitura (150 palavras/min)`;
+}
+function applyEditor(){ cur().text=ta.value; S.script=ta.value; saveScripts(); const y=S.scrollY; renderScript(); S.scrollY=Math.min(y, inner.scrollHeight); }
+function loadEditor(){ ta.value=cur().text; lastVal=ta.value; undoSt=[]; redoSt=[]; edStats(); }
+function pushUndo(){ if(ta.value!==lastVal){ undoSt.push(lastVal); if(undoSt.length>200) undoSt.shift(); redoSt=[]; lastVal=ta.value; } }
+ta.addEventListener('input',()=>{ clearTimeout(typingT); typingT=setTimeout(pushUndo,500); edStats(); clearTimeout(saveT); saveT=setTimeout(applyEditor,600); });
+function setTA(v){ ta.value=v; lastVal=v; edStats(); applyEditor(); }
+$('#undoBtn').onclick=()=>{ pushUndo(); if(!undoSt.length) return; redoSt.push(ta.value); setTA(undoSt.pop()); };
+$('#redoBtn').onclick=()=>{ if(!redoSt.length) return; undoSt.push(ta.value); setTA(redoSt.pop()); };
+function insertAtCursor(before, after='', placeholder=''){
+  pushUndo(); const a=ta.selectionStart, b=ta.selectionEnd, sel=ta.value.slice(a,b)||placeholder;
+  ta.setRangeText(before+sel+after, a, b, 'end');
+  if(placeholder && a===b){ ta.selectionStart=a+before.length; ta.selectionEnd=a+before.length+sel.length; }
+  ta.focus(); lastVal=ta.value; edStats(); applyEditor();
+}
+document.querySelectorAll('[data-ins]').forEach(btn=>btn.onclick=()=>{
+  const k=btn.dataset.ins;
+  if(k==='block'){ const n=(ta.value.match(/^\s*bloco\b/gim)||[]).length+1; insertAtCursor(`\n\nBloco ${n}\n\n`); }
+  if(k==='pause') insertAtCursor('\n[pausa]\n');
+  if(k==='hl') insertAtCursor('**','**','texto destacado');
+});
+$('#scriptSel').onchange=e=>{ applyEditor(); curId=+e.target.value; saveScripts(); loadEditor(); applyEditor(); S.scrollY=0; };
+$('#newScript').onclick=()=>{ const name=prompt('Nome do novo roteiro:', 'Roteiro '+(scripts.length+1)); if(name===null) return;
+  applyEditor(); const x={id:Date.now(), name:name.trim()||'Sem título', text:''}; scripts.push(x); curId=x.id; saveScripts(); fillScriptSel(); loadEditor(); applyEditor(); ta.focus(); };
+$('#renScript').onclick=()=>{ const name=prompt('Novo nome:', cur().name); if(name===null||!name.trim()) return; cur().name=name.trim(); saveScripts(); fillScriptSel(); };
+$('#dupScript').onclick=()=>{ applyEditor(); const x={id:Date.now(), name:cur().name+' (cópia)', text:ta.value}; scripts.push(x); curId=x.id; saveScripts(); fillScriptSel(); loadEditor(); toast('Roteiro duplicado'); };
+$('#delScript').onclick=()=>{ if(scripts.length===1){ toast('É preciso ter pelo menos um roteiro.'); return; }
+  if(!confirm(`Excluir “${cur().name}”?`)) return; scripts=scripts.filter(x=>x.id!==curId); curId=scripts[0].id; saveScripts(); fillScriptSel(); loadEditor(); applyEditor(); };
+$('#txtFile').onchange=async e=>{ const f=e.target.files[0]; e.target.value=''; if(!f) return; pushUndo(); setTA(await f.text()); toast('Texto importado'); };
+$('#exportTxt').onclick=()=>{ const b=new Blob([ta.value],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=(cur().name||'roteiro').replace(/[^\w\-]+/g,'_')+'.txt'; document.body.append(a); a.click(); a.remove(); };
+$('#clearText').onclick=()=>{ if(!ta.value || confirm('Apagar todo o texto deste roteiro?')){ pushUndo(); setTA(''); } };
+function openEditor(){ fillScriptSel(); loadEditor(); $('#textModal').classList.remove('hidden'); }
+function closeEditor(){ pushUndo(); applyEditor(); $('#textModal').classList.add('hidden'); }
+$('#textBtn').onclick=openEditor; $('#editFab').onclick=openEditor;
+$('#closeEditor').onclick=closeEditor;
+$('#saveText').onclick=()=>{ closeEditor(); S.scrollY=0; pauses.forEach(x=>x.done=false); toast('Roteiro aplicado ✔'); };
 $('#setBtn').onclick=()=>$('#setModal').classList.remove('hidden');
 $('#dubBtn').onclick=()=>{ renderRecordings(); $('#dubModal').classList.remove('hidden'); };
 $('#camSel').onchange=e=>startCamera(e.target.value).catch(err=>toast(err.message));
@@ -584,15 +670,22 @@ window.addEventListener('focus',()=>{ if(stream && camVideo.paused) camVideo.pla
 /* ===================== Dubbing (100% gratuito) ===================== */
 if(!LANGS.some(l=>l[0]===S.srcLang)) S.srcLang='pt-BR';
 const TF_URL='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js';
-const PIPER_URL='https://esm.sh/@mintplex-labs/piper-tts-web@1.0.5';
+/* Piper needs the ONNX runtime JS and its .wasm/.mjs files from the SAME version (Safari refuses a mismatch) */
+const ORT_VER='1.22.0';
+const PIPER_URL=`https://esm.sh/@mintplex-labs/piper-tts-web@1.0.5?deps=onnxruntime-web@${ORT_VER}`;
+const PIPER_WASM={ onnxWasm:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`,
+  piperData:'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.data',
+  piperWasm:'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.wasm' };
+let piperSession=null;
 let tfLib=null, asrPipe=null, nllbPipe=null, piperLib=null;
 async function tf(){ if(!tfLib){ tfLib=await import(TF_URL); tfLib.env.allowLocalModels=false; } return tfLib; }
 const progCb = (label, status) => p => { if(p.status==='progress' && p.total) status(`${label}: baixando modelo ${Math.round(p.loaded/p.total*100)}% (${p.file})`); };
 
 /* Decode any video/audio blob to 16 kHz mono Float32Array for Whisper */
 async function blobTo16k(blob){
-  const ac=new (window.AudioContext||window.webkitAudioContext)();
-  const buf=await ac.decodeAudioData(await blob.arrayBuffer()); ac.close();
+  let buf;
+  try{ buf=await AC().decodeAudioData(await blob.arrayBuffer()); }
+  catch(e){ throw new Error('Não foi possível ler o áudio do vídeo ('+(e.message||e)+'). Grave de novo com o microfone permitido.'); }
   const off=new OfflineAudioContext(1, Math.ceil(buf.duration*16000), 16000);
   const src=off.createBufferSource(); src.buffer=buf; src.connect(off.destination); src.start();
   return { pcm:(await off.startRendering()).getChannelData(0), duration:buf.duration };
@@ -621,15 +714,16 @@ async function translateOne(text, src, tgt, status){
   const a=src.slice(0,2), b=tgt.slice(0,2);
   if(a===b) return text;
   try{
-    if('Translator' in self){
+    if('Translator' in self && !translateOne.noBuiltin){
       const key=a+b; translateOne.cache ??= {};
       if(!translateOne.cache[key]){
-        const av=await Translator.availability({sourceLanguage:a,targetLanguage:b});
-        if(av!=='unavailable') translateOne.cache[key]=await Translator.create({sourceLanguage:a,targetLanguage:b});
+        const av=await withTimeout(Translator.availability({sourceLanguage:a,targetLanguage:b}),5000,'availability');
+        if(av==='available' || av==='downloadable' || av==='downloading')
+          translateOne.cache[key]=await withTimeout(Translator.create({sourceLanguage:a,targetLanguage:b}), av==='available'?10000:30000, 'download do tradutor do Chrome demorou');
       }
-      if(translateOne.cache[key]) return await translateOne.cache[key].translate(text);
+      if(translateOne.cache[key]) return await withTimeout(translateOne.cache[key].translate(text),15000,'tradutor do Chrome não respondeu');
     }
-  }catch(e){ console.warn('Chrome Translator',e); }
+  }catch(e){ console.warn('Chrome Translator',e); translateOne.noBuiltin=true; }
   if(!translateOne.mmDown){
     try{
       const j=await (await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${a}|${b}`)).json();
@@ -638,6 +732,7 @@ async function translateOne(text, src, tgt, status){
       translateOne.mmDown=true;
     }catch{ translateOne.mmDown=true; }
   }
+  if(isIOS) throw new Error('Tradução gratuita indisponível agora (limite diário do MyMemory atingido ou sem internet). Tente mais tarde ou digite a tradução nas caixas.');
   const {pipeline}=await tf();
   if(!nllbPipe){ status('Usando tradutor local (NLLB): primeiro download é grande…'); nllbPipe=await pipeline('translation','Xenova/nllb-200-distilled-600M',{progress_callback:progCb('NLLB',status)}); }
   const o=await nllbPipe(text,{src_lang:NLLB[src],tgt_lang:NLLB[tgt]});
@@ -661,42 +756,114 @@ async function translateAll(recd, status){
     }
   }
 }
-const hasAudio = recd => recd.audioLang===recd.dubLang && recd.segments.some(s=>s.audio);
+const hasAudio = recd => recd.audioLang===recd.dubLang && recd.segments.some(s=>s.buf);
 
-/* Free neural voices (Piper) for the exported file */
+/* ---------- Shared audio engine (iPhone: one AudioContext, unlocked by a tap) ---------- */
+let _ac=null;
+const AC=()=>_ac||(_ac=new (window.AudioContext||window.webkitAudioContext)());
+function unlockAudio(){ // call synchronously inside a click/tap handler
+  const ac=AC(); ac.resume?.();
+  try{ const b=ac.createBuffer(1,1,22050), s=ac.createBufferSource(); s.buffer=b; s.connect(ac.destination); s.start(0); }catch{}
+  try{ if(window.speechSynthesis){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); } }catch{}
+}
+/* A <video> kept inside the page (iOS Safari draws black frames from detached videos) */
+function hiddenVideo(url, muted=true){
+  const v=document.createElement('video');
+  ['playsinline','webkit-playsinline'].forEach(a=>v.setAttribute(a,''));
+  if(muted){ v.setAttribute('muted',''); v.muted=true; }
+  v.playsInline=true; v.preload='auto'; v.src=url;
+  v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
+  document.body.append(v); return v;
+}
+/* WSOLA time-stretch: changes duration without changing the voice pitch. rate>1 = faster/shorter */
+function timeStretch(x, rate){
+  if(Math.abs(rate-1)<0.03) return x;
+  const N=1024, Hs=512, tol=256, Ha=Hs*rate, outLen=Math.floor(x.length/rate)+N;
+  const y=new Float32Array(outLen), w=new Float32Array(outLen), win=new Float32Array(N);
+  for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
+  let prev=0;
+  for(let k=0, out=0; ; k++, out+=Hs){
+    const nom=Math.round(k*Ha); if(nom+N+tol>=x.length || out+N>=outLen) break;
+    let best=nom;
+    if(k>0){ const ref=prev+Hs; let bc=-Infinity;
+      if(ref+N<x.length) for(let d=-tol; d<=tol; d+=8){ const q=nom+d; if(q<0) continue; let c=0; for(let i=0;i<N;i+=4) c+=x[q+i]*x[ref+i]; if(c>bc){ bc=c; best=q; } } }
+    for(let i=0;i<N;i++){ y[out+i]+=x[best+i]*win[i]; w[out+i]+=win[i]; }
+    prev=best;
+  }
+  for(let i=0;i<outLen;i++) if(w[i]>1e-3) y[i]/=w[i];
+  return y.subarray(0, Math.floor(x.length/rate));
+}
+function encodeWAV(pcm, sr){
+  const b=new ArrayBuffer(44+pcm.length*2), v=new DataView(b), ws=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  ws(0,'RIFF'); v.setUint32(4,36+pcm.length*2,true); ws(8,'WAVE'); ws(12,'fmt '); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true); ws(36,'data'); v.setUint32(40,pcm.length*2,true);
+  for(let i=0;i<pcm.length;i++) v.setInt16(44+i*2, Math.max(-1,Math.min(1,pcm[i]))*0x7fff, true);
+  return new Blob([b],{type:'audio/wav'});
+}
+
+/* ---------- Free voices: Piper (natural) → fallback MMS-TTS (Transformers.js) ---------- */
+let piperBroken=false, mmsPipes={};
+const MMS={'pt-BR':'por','en-US':'eng','fr-FR':'fra','es-ES':'spa'};
+const withTimeout=(p,ms,msg)=>Promise.race([p,new Promise((_,j)=>setTimeout(()=>j(new Error(msg)),ms))]);
+async function synthOne(text, lang, voiceId, status){
+  if(!piperBroken){
+    try{
+      if(!piperLib) piperLib=await withTimeout(import(PIPER_URL),60000,'tempo esgotado ao carregar Piper');
+      if(piperSession && piperSession.voiceId!==voiceId){ piperLib.TtsSession._instance=null; piperSession=null; }
+      if(!piperSession){
+        piperLib.TtsSession._instance=null;
+        piperSession=await withTimeout(piperLib.TtsSession.create({ voiceId, wasmPaths:PIPER_WASM,
+          progress:p=>p.total&&p.url&&!String(p.url).startsWith('tts:')&&status(`Baixando voz ${Math.round(p.loaded/p.total*100)}%`),
+          logger:m=>console.log('[piper]',m) }), 240000, 'tempo esgotado ao baixar a voz Piper');
+      }
+      return await withTimeout(piperSession.predict(text),120000,'tempo esgotado na voz Piper');
+    }catch(e){ console.warn('Piper falhou, usando MMS',e); piperBroken=true; piperSession=null; logDub('Voz Piper indisponível neste aparelho ('+(e.message||e)+'). Usando voz MMS.'); }
+  }
+  const {pipeline}=await tf();
+  if(!mmsPipes[lang]) mmsPipes[lang]=await pipeline('text-to-speech',`Xenova/mms-tts-${MMS[lang]}`,{progress_callback:progCb('Voz MMS',status)});
+  const o=await mmsPipes[lang](text);
+  return encodeWAV(o.audio, o.sampling_rate);
+}
 async function synthAll(recd, voiceId, status){
   const lang=recd.dubLang;
   if(!lang||lang===NONE) throw new Error('Escolha um idioma de dublagem.');
   if(!recd.segments.some(s=>txt(recd,s,lang).trim())) throw new Error('Traduza primeiro (passo 2).');
-  if(!piperLib) piperLib=await import(PIPER_URL);
-  let n=0;
+  const ac=AC(); let n=0; const total=recd.segments.filter(s=>txt(recd,s,lang).trim()).length;
   for(const s of recd.segments){
-    const t=txt(recd,s,lang); s.audio=null; s.rate=null;
+    const t=txt(recd,s,lang); s.audio=null; s.buf=null; s.rate=null;
     if(!t.trim()) continue;
-    status(`Gerando voz ${++n}… (o primeiro trecho baixa a voz)`);
-    const wav = await piperLib.predict({text:t, voiceId}, p=>p.total&&status(`Baixando voz ${Math.round(p.loaded/p.total*100)}%`));
+    status(`Gerando voz ${++n}/${total}… (a primeira vez baixa o modelo de voz)`);
+    const wav=await synthOne(t, lang, voiceId, status);
+    const raw=await ac.decodeAudioData(await wav.arrayBuffer());
+    s.ttsDur=raw.duration;
+    s.rate=clamp(raw.duration/Math.max(0.3,s.end-s.start), 0.7, 1.6);
+    const data=timeStretch(raw.getChannelData(0), s.rate);
+    s.buf=ac.createBuffer(1, data.length, raw.sampleRate); s.buf.copyToChannel?s.buf.copyToChannel(data,0):s.buf.getChannelData(0).set(data);
     s.audio=URL.createObjectURL(wav);
-    s.ttsDur = await new Promise(res=>{ const a=new Audio(s.audio); a.onloadedmetadata=()=>res(a.duration); a.onerror=()=>res(0); });
-    s.rate = clamp(s.ttsDur/Math.max(0.3,s.end-s.start), 0.75, 1.6);
   }
   recd.voice=voiceId; recd.audioLang=lang;
 }
 function estimateSysTTS(t,s){ return clamp((t.length/14)/Math.max(0.3,s.end-s.start),0.6,2); }
 const activeSeg = (recd,t) => recd.segments.find(s=>t>=s.start && t<=s.end+0.25);
+function playBuf(buf, dest){ const ac=AC(), src=ac.createBufferSource(); src.buffer=buf; src.connect(dest||ac.destination); src.start(0); return src; }
 
-/* Preview: dubbing (system voice, or Piper if generated) + subtitles over the video */
+/* Preview: generated voice (or system voice) + subtitles over the video */
 function playDub(recd, video, subEl, origVol){
-  const dub = recd.dubLang && recd.dubLang!==NONE, piper=hasAudio(recd);
-  const fired=new Set(); let raf;
-  if(!video._g){ const ac=new (window.AudioContext||window.webkitAudioContext)(); video._g=ac.createGain(); ac.createMediaElementSource(video).connect(video._g).connect(ac.destination); video._ac=ac; }
-  video._ac.resume(); video._g.gain.value = dub?origVol:1;
-  speechSynthesis.cancel(); video.currentTime=0; video.play();
+  unlockAudio();
+  const dub = recd.dubLang && recd.dubLang!==NONE, gen=hasAudio(recd);
+  const fired=new Set(), live=[]; let raf;
+  const ac=AC();
+  if(!video._g){ video._g=ac.createGain(); ac.createMediaElementSource(video).connect(video._g).connect(ac.destination); }
+  video._g.gain.value = dub?origVol:1;
+  speechSynthesis.cancel(); video.currentTime=0;
+  video.play().catch(e=>logDub('Não foi possível tocar o vídeo: '+e.message));
+  if(dub && !gen) toast('Pré-visualização com a voz do sistema. Para exportar, toque em “Gerar vozes”.', 4000);
   const tick=()=>{
     const t=video.currentTime;
     if(dub) recd.segments.forEach((s,i)=>{
       const line=txt(recd,s,recd.dubLang);
       if(!line || fired.has(i) || t<s.start-0.02 || t>=s.end) return; fired.add(i);
-      if(piper && s.audio){ const a=new Audio(s.audio); a.preservesPitch=true; a.playbackRate=s.rate||1; a.play(); }
+      if(gen && s.buf) live.push(playBuf(s.buf));
       else { const u=new SpeechSynthesisUtterance(line); u.lang=recd.dubLang; u.rate=estimateSysTTS(line,s);
              const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-').startsWith(recd.dubLang.slice(0,2))); if(v) u.voice=v; speechSynthesis.speak(u); }
     });
@@ -705,7 +872,7 @@ function playDub(recd, video, subEl, origVol){
     if(!video.paused && !video.ended) raf=requestAnimationFrame(tick);
   };
   raf=requestAnimationFrame(tick);
-  video.onpause=()=>{ cancelAnimationFrame(raf); speechSynthesis.cancel(); video._g.gain.value=1; subEl.textContent=''; };
+  video.onpause=()=>{ cancelAnimationFrame(raf); speechSynthesis.cancel(); live.forEach(x=>{try{x.stop()}catch{}}); video._g.gain.value=1; subEl.textContent=''; };
 }
 
 /* Subtitle drawing (burned into the video) */
@@ -728,7 +895,7 @@ function drawSub(x, W, H, text, pos){
   });
 }
 
-/* HD export: any orientation / resolution, chosen dubbing + subtitle language */
+/* HD export: muted video for frames + every sound through the shared AudioContext */
 async function exportVideo(recd, opt, onProg){
   const dub = recd.dubLang && recd.dubLang!==NONE;
   const subs = opt.burn && recd.subLang && recd.subLang!==NONE;
@@ -736,44 +903,68 @@ async function exportVideo(recd, opt, onProg){
   if(subs && !recd.segments.some(s=>txt(recd,s,recd.subLang))) throw new Error(`Não há legendas em ${langName(recd.subLang)}. Traduza primeiro (passo 2).`);
   const want = opt.orient==='v'?'9:16':'16:9';
   const f = recd.files.find(x=>x.label===want) || recd.files[0];
-  const v=document.createElement('video'); v.src=f.url; v.playsInline=true; v.preload='auto';
-  await new Promise((r,j)=>{ v.onloadeddata=r; v.onerror=()=>j(new Error('Não foi possível abrir o vídeo.')); });
-  const vw=v.videoWidth, vh=v.videoHeight;
-  let W,H; const R=+opt.res;
-  if(opt.orient==='orig'){ const sc=R/Math.min(vw,vh); W=vw*sc; H=vh*sc; }
-  else if(opt.orient==='v'){ W=R; H=Math.round(R*16/9); } else { W=Math.round(R*16/9); H=R; }
-  W=Math.round(W/2)*2; H=Math.round(H/2)*2;
-  const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
-  x.imageSmoothingQuality='high';
-  const draw=()=>{
-    if(opt.fit==='contain'){
-      const sb=Math.max(W/vw,H/vh); x.filter='blur(40px) brightness(.6)'; x.drawImage(v,(W-vw*sb)/2,(H-vh*sb)/2,vw*sb,vh*sb); x.filter='none';
-      const s=Math.min(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);
-    } else { const s=Math.max(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s); }
-    if(subs){ const cur=activeSeg(recd,v.currentTime); if(cur) drawSub(x,W,H,txt(recd,cur,recd.subLang),opt.subPos); }
-  };
-  const ac=new AudioContext(); const dest=ac.createMediaStreamDestination();
-  const g=ac.createGain(); g.gain.value=dub?opt.origVol:1; ac.createMediaElementSource(v).connect(g).connect(dest);
-  const auds = dub ? recd.segments.filter(s=>s.audio).map(s=>{ const a=new Audio(s.audio); a.preservesPitch=true; a.playbackRate=s.rate||1; ac.createMediaElementSource(a).connect(dest); return {s,a,done:false}; }) : [];
-  const out=new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const mime=pickMime(); const r=new MediaRecorder(out, mime?{mimeType:mime,videoBitsPerSecond:bitrateFor(W,H),audioBitsPerSecond:192000}:undefined);
-  const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-  const stopped=new Promise(res=>r.onstop=res);
-  await ac.resume(); r.start(500); await v.play();
-  const total = recd.duration || (isFinite(v.duration)?v.duration:0) || 1;
-  await new Promise(res=>{
-    const step=()=>{
-      draw();
-      for(const o of auds) if(!o.done && v.currentTime>=o.s.start-0.02){ o.done=true; o.a.play(); }
-      onProg?.(v.currentTime/total);
-      if(v.ended) res(); else requestAnimationFrame(step);
+  const ac=AC(); await ac.resume?.();
+  if(!f.audioBuf){ try{ f.audioBuf=await ac.decodeAudioData(await f.blob.arrayBuffer()); }catch(e){ f.audioBuf=null; logDub('Áudio original não pôde ser lido: '+e.message); } }
+  const v=hiddenVideo(f.url, true);
+  try{
+    await new Promise((r,j)=>{ v.onloadeddata=r; v.onerror=()=>j(new Error('Não foi possível abrir o vídeo.')); });
+    const vw=v.videoWidth, vh=v.videoHeight;
+    let W,H; const R=+opt.res;
+    if(opt.orient==='orig'){ const sc=R/Math.min(vw,vh); W=vw*sc; H=vh*sc; }
+    else if(opt.orient==='v'){ W=R; H=Math.round(R*16/9); } else { W=Math.round(R*16/9); H=R; }
+    W=Math.round(W/2)*2; H=Math.round(H/2)*2;
+    const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+    x.imageSmoothingQuality='high';
+    const blurOK = 'filter' in x;
+    const draw=()=>{
+      if(opt.fit==='contain'){
+        const sb=Math.max(W/vw,H/vh);
+        if(blurOK){ x.filter='blur(40px) brightness(.6)'; x.drawImage(v,(W-vw*sb)/2,(H-vh*sb)/2,vw*sb,vh*sb); x.filter='none'; }
+        else { x.fillStyle='#000'; x.fillRect(0,0,W,H); }
+        const s=Math.min(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s);
+      } else { const s=Math.max(W/vw,H/vh); x.drawImage(v,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s); }
+      if(subs){ const cur=activeSeg(recd,v.currentTime); if(cur) drawSub(x,W,H,txt(recd,cur,recd.subLang),opt.subPos); }
     };
-    step(); v.onended=res;
-  });
-  await new Promise(r2=>setTimeout(r2,700));
-  r.stop(); await stopped; ac.close();
-  return {blob:new Blob(chunks,{type:r.mimeType}), W, H};
+    const dest=ac.createMediaStreamDestination();
+    const g=ac.createGain(); g.gain.value=dub?opt.origVol:1; g.connect(dest);
+    const segs = dub ? recd.segments.filter(s=>s.buf).map(s=>({s,done:false})) : [];
+    const out=new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const mime=pickMime(); const r=new MediaRecorder(out, mime?{mimeType:mime,videoBitsPerSecond:bitrateFor(W,H),audioBitsPerSecond:192000}:undefined);
+    const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    const stopped=new Promise(res=>r.onstop=res);
+    draw(); r.start(500);
+    await v.play();
+    let origSrc=null;
+    if(f.audioBuf){ origSrc=ac.createBufferSource(); origSrc.buffer=f.audioBuf; origSrc.connect(g); origSrc.start(0, v.currentTime); }
+    const total = recd.duration || (isFinite(v.duration)?v.duration:0) || f.audioBuf?.duration || 1;
+    await new Promise(res=>{
+      const step=()=>{
+        draw();
+        for(const o of segs) if(!o.done && v.currentTime>=o.s.start-0.02){ o.done=true; playBuf(o.s.buf, dest); }
+        onProg?.(v.currentTime/total);
+        if(v.ended) res(); else requestAnimationFrame(step);
+      };
+      step(); v.onended=res;
+    });
+    await new Promise(r2=>setTimeout(r2,700));
+    try{ origSrc?.stop(); }catch{}
+    r.stop(); await stopped;
+    return {blob:new Blob(chunks,{type:r.mimeType||mime||'video/mp4'}), W, H};
+  } finally { v.remove(); }
 }
+
+/* Visible log of dubbing problems (helps diagnose on the phone) */
+let dubLog=[];
+function logDub(m){ dubLog.push(new Date().toLocaleTimeString('pt-BR')+' · '+m); dubLog=dubLog.slice(-30); const el=$('#dubLog'); if(el){ el.textContent=dubLog.join('\n'); el.parentElement.classList.remove('hidden'); } }
+
+/* One tap: transcribe → translate → voices */
+async function autoDub(recd, voiceId, status){
+  if(!recd.segments.some(s=>s.text?.trim())){ status('Passo 1/3: transcrevendo…'); await transcribe(recd,status); }
+  if(!recd.segments.some(s=>s.text?.trim())) throw new Error('Nenhuma fala foi encontrada no vídeo. Verifique se o áudio foi gravado ou digite as falas.');
+  if(neededLangs(recd).length){ status('Passo 2/3: traduzindo…'); await translateAll(recd,status); }
+  if(recd.dubLang && recd.dubLang!==NONE){ status('Passo 3/3: gerando vozes…'); await synthAll(recd,voiceId,status); }
+}
+
 function toSRT(recd, lang){
   const ts=s=>{ const ms=Math.round(s*1000), h=Math.floor(ms/3.6e6), m=Math.floor(ms/6e4)%60, sec=Math.floor(ms/1000)%60;
     return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')},${String(ms%1000).padStart(3,'0')}`; };
@@ -815,7 +1006,7 @@ async function importVideo(file){
   try{
     await loadLips();
     toast('Analisando movimentos labiais do vídeo…', 8000);
-    const v=document.createElement('video'); v.src=url; v.muted=true; v.playsInline=true;
+    const v=hiddenVideo(url,true);
     await new Promise(r=>v.onloadeddata=r);
     recd.files[0].label = v.videoHeight>v.videoWidth?'9:16':'16:9';
     await v.play();
@@ -827,8 +1018,8 @@ async function importVideo(file){
       };
       step(); v.onended=res;
     });
-    recd.duration=v.duration;
-  }catch(e){ toast('Leitura labial indisponível: '+e.message); }
+    recd.duration=v.duration; v.remove();
+  }catch(e){ toast('Leitura labial indisponível: '+e.message); logDub('Leitura labial: '+e.message); }
   recd.segments = lipIntervals(recd.lipTimeline).map(l=>({start:l.start,end:l.end,text:'',tr:''}));
   toast(`${recd.segments.length} trechos de fala detectados pelos lábios. Clique em “Transcrever”.`, 5000);
   renderRecordings();
@@ -868,6 +1059,7 @@ function renderRecordings(){
         ${dub?`<div><label class="f">Volume do áudio original sob a dublagem</label><input type="range" data-orig min="0" max="100" value="${recd.origVol??8}"></div>`:''}
       </div>
       <div class="actions">
+        <button class="btn pri" data-act="auto">✨ Dublar automaticamente</button>
         <button class="btn" data-act="asr">1 · Transcrever</button>
         <button class="btn" data-act="tr" ${cols.length?'':'disabled'}>2 · Traduzir${cols.length?' ('+cols.map(l=>l.slice(0,2).toUpperCase()).join(', ')+')':''}</button>
         ${dub?'<button class="btn" data-act="tts">3 · Gerar vozes</button>':''}
@@ -876,6 +1068,7 @@ function renderRecordings(){
         <button class="btn" data-act="del">🗑</button>
       </div>
       <div class="note" data-status></div>
+      <details class="${dubLog.length?'':'hidden'}"><summary class="note">Registro de problemas</summary><pre id="dubLog" class="note" style="white-space:pre-wrap">${esc(dubLog.join('\n'))}</pre></details>
       <div class="segs">${recd.segments.length ? `
         <div class="seg head" style="--cols:${cols.length+1}"><span></span><span>Original · ${langName(recd.srcLang)}</span>${cols.map(l=>`<span>${langName(l)} ${l===recd.dubLang?'🔊':''}${l===recd.subLang?'💬':''}</span>`).join('')}</div>`+
         recd.segments.map((s,i)=>`
@@ -915,19 +1108,21 @@ function renderRecordings(){
     });
     const orig=()=>(recd.origVol??8)/100;
     const run=async(label,fn)=>{ st(label+'…'); el.querySelectorAll('.btn').forEach(b=>b.disabled=true);
-      try{ await fn(); renderRecordings(); toast(label+' ✔'); }catch(e){ console.error(e); st('⚠ '+(e.message||e)); el.querySelectorAll('.btn').forEach(b=>b.disabled=false); } };
+      try{ await fn(); renderRecordings(); toast(label+' ✔'); }catch(e){ console.error(e); logDub(label+': '+(e.message||e)); st('⚠ '+(e.message||e)); el.querySelectorAll('.btn').forEach(b=>b.disabled=false); } };
     on('[data-act=asr]','onclick',()=>run('Transcrição',()=>transcribe(recd,st)));
     on('[data-act=tr]','onclick',()=>run('Tradução',async()=>{
       if(!recd.segments.some(s=>s.text)) throw new Error('Não há texto para traduzir. Transcreva primeiro ou digite as falas.');
       await translateAll(recd, st); }));
-    on('[data-act=tts]','onclick',()=>run('Vozes',()=>synthAll(recd, el.querySelector('[data-voice]').value, st)));
+    const voiceSel=()=>el.querySelector('[data-voice]')?.value || (PIPER_VOICES[recd.dubLang]||[[]])[0][0];
+    on('[data-act=auto]','onclick',()=>{ unlockAudio(); run('Dublagem automática',()=>autoDub(recd, voiceSel(), st)); });
+    on('[data-act=tts]','onclick',()=>{ unlockAudio(); run('Vozes',()=>synthAll(recd, voiceSel(), st)); });
     on('[data-act=play]','onclick',()=>playDub(recd, vid, el.querySelector('[data-sub]'), orig()));
-    on('[data-act=exp]','onclick',()=>run('Exportação',async()=>{
+    on('[data-act=exp]','onclick',()=>{ unlockAudio(); run('Exportação',async()=>{
       const {blob,W,H}=await exportVideo(recd, {...ex, origVol:orig()}, p=>st(`Renderizando… ${Math.min(100,p*100).toFixed(0)}%`));
       const tag=[recd.dubLang!==NONE?'dub-'+recd.dubLang.slice(0,2):'audio-original', recd.subLang!==NONE&&ex.burn?'leg-'+recd.subLang.slice(0,2):''].filter(Boolean).join('_');
       recd.exported={label:`exportado ${W}×${H}`, blob, name:`${safe(recd.name)}_${tag}_${W}x${H}.${ext(blob)}`};
       offerSave([recd.exported]);
-    }));
+    }); });
     on('[data-act=srt]','onclick',()=>{
       if(!recd.segments.some(s=>txt(recd,s,recd.subLang))){ st(`⚠ Não há legendas em ${langName(recd.subLang)}. Transcreva/traduza primeiro.`); return; }
       download(new Blob([toSRT(recd,recd.subLang)],{type:'text/plain'}), `${safe(recd.name)}_${recd.subLang}.srt`);
