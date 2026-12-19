@@ -312,7 +312,14 @@ async function startCamera(deviceId){
   const res=+$('#resSel').value, long=Math.round(res*16/9);
   const v = Object.assign(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'}, {width:{ideal:long}, height:{ideal:res}, frameRate:{ideal:30}});
   setCanvasRes(res);
-  stream = await navigator.mediaDevices.getUserMedia({video:v, audio:micConstraints()});
+  let level=0;
+  stream = await navigator.mediaDevices.getUserMedia({video:v, audio:micConstraints(level)});
+  while(level<2 && await micIsSilent(stream.getAudioTracks()[0])){
+    level++; console.warn('mic silent, fallback level',level);
+    stream.getTracks().forEach(t=>t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({video:v, audio:micConstraints(level)});
+  }
+  if(level>0){ logDub('Microfone: modo compatível '+level); toast('Microfone ajustado para o modo compatível deste aparelho.',4000); }
   camVideo.srcObject = stream;
   await new Promise(r=>{ if(camVideo.readyState>=1) r(); else camVideo.onloadedmetadata=r; });
   try{ await camVideo.play(); }catch(e){ console.warn('play',e); }
@@ -326,12 +333,24 @@ async function startCamera(deviceId){
   $('#camRes').textContent = `${camVideo.videoWidth}×${camVideo.videoHeight}`;
 }
 /* ---------- Microphone: recording quality, not voice-call processing ---------- */
-function micConstraints(){
-  const nr=store.get('micNR',false), id=store.get('micId','');
-  return Object.assign(id?{deviceId:{exact:id}}:{}, {
-    echoCancellation:false, noiseSuppression:nr, autoGainControl:false,   // call processing = metallic voice
-    sampleRate:{ideal:48000}, sampleSize:{ideal:24}, channelCount:{ideal:2}, latency:{ideal:0}
-  });
+function micConstraints(level){
+  // level 0: recording quality · 1: only call-processing off · 2: browser defaults (last resort)
+  const nr=store.get('micNR',false), id=store.get('micId',''), dev=id?{deviceId:{exact:id}}:{};
+  if(level>=2) return id?dev:true;
+  const base={...dev, echoCancellation:false, noiseSuppression:nr, autoGainControl:false};   // call processing = metallic voice
+  if(level===1 || isIOS) return base;            // iOS Safari can record silence with extra audio constraints
+  return {...base, sampleRate:{ideal:48000}, channelCount:{ideal:2}};
+}
+/* Listen to the mic for a moment: true digital silence means this browser rejected the settings */
+async function micIsSilent(track, ms=1200){
+  if(!track || track.readyState!=='live') return true;
+  const ac=AC(); try{ await ac.resume?.(); }catch{}
+  if(ac.state!=='running') return false;           // cannot measure before a tap: assume it works
+  const t=track.clone(), src=ac.createMediaStreamSource(new MediaStream([t])), an=ac.createAnalyser(); an.fftSize=2048; src.connect(an);
+  const buf=new Float32Array(an.fftSize); let peak=0; const end=performance.now()+ms;
+  while(performance.now()<end){ await new Promise(r=>setTimeout(r,100)); an.getFloatTimeDomainData(buf); for(const v of buf) peak=Math.max(peak,Math.abs(v)); }
+  try{ src.disconnect(); }catch{} t.stop();
+  return peak<1e-5;
 }
 async function fillMics(){
   try{
@@ -348,10 +367,12 @@ async function fillMics(){
 let micChain=null;
 function buildMicChain(track){
   const ac=AC(); ac.resume?.();
-  const src=ac.createMediaStreamSource(new MediaStream([track]));
+  const studio=$('#studioChk').checked;
+  const mtr=studio?track:track.clone();   // the plain recording never goes through Web Audio
+  const src=ac.createMediaStreamSource(new MediaStream([mtr]));
   const an=ac.createAnalyser(); an.fftSize=1024;
   let out=null;
-  if($('#studioChk').checked){
+  if(studio){
     const hp=ac.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=80; hp.Q.value=0.7;          // rumble
     const mud=ac.createBiquadFilter(); mud.type='peaking'; mud.frequency.value=300; mud.Q.value=1; mud.gain.value=-2;
     const pres=ac.createBiquadFilter(); pres.type='peaking'; pres.frequency.value=3500; pres.Q.value=0.8; pres.gain.value=2.5; // clarity
@@ -362,14 +383,14 @@ function buildMicChain(track){
     src.connect(hp).connect(mud).connect(pres).connect(air).connect(comp).connect(mk); mk.connect(dest); mk.connect(an);
     out=dest.stream.getAudioTracks()[0];
   } else src.connect(an);
-  micChain={src, an, out, buf:new Float32Array(an.fftSize)};
+  micChain={src, an, out, mtr:studio?null:mtr, buf:new Float32Array(an.fftSize)};
   return out;
 }
 function micLevel(){
   if(!micChain) return 0; micChain.an.getFloatTimeDomainData(micChain.buf);
   let pk=0; for(const v of micChain.buf) pk=Math.max(pk,Math.abs(v)); return pk;
 }
-function dropMicChain(){ try{ micChain?.src.disconnect(); }catch{} micChain=null; }
+function dropMicChain(){ try{ micChain?.src.disconnect(); micChain?.mtr?.stop(); }catch{} micChain=null; }
 function setCanvasRes(res){ const long=Math.round(res*16/9); cV.width=res; cV.height=long; cH.width=long; cH.height=res; store.set('res',res); }
 function bitrateFor(w,h){ return Math.round(w*h*30*0.2); } // ~12 Mbps @1080p, ~50 Mbps @4K
 /* ---------- Auto framing: each format follows the face ---------- */
@@ -562,6 +583,7 @@ function startRecording(){
   const fmt=$('#fmtSel').value, mime=pickMime();
   const targets=[]; if(fmt!=='h') targets.push(['9:16',cV]); if(fmt!=='v') targets.push(['16:9',cH]);
   const raw = stream.getAudioTracks()[0];
+  lastSound=performance.now();
   const processed = raw ? buildMicChain(raw) : null;
   const audio = processed || raw;
   recorders = targets.map(([label,canvas])=>{
@@ -610,7 +632,7 @@ function fuseSegments(asr, tl, dur){
 
 /* ===================== Main loop ===================== */
 let last=performance.now(), lipFrame=0;
-let vuSm=0;
+let vuSm=0, lastSound=performance.now();
 function loop(now){
   const dt=(now-last)/1000; last=now;
   // camera -> canvases
@@ -642,7 +664,8 @@ function loop(now){
   }
   applyScroll();
   if(S.recording){ $('#recTime').textContent = (S.recPaused?'❚❚ ':'● ')+fmtT(recTime()).slice(0,5);
-    const lv=micLevel(), db=lv>0?20*Math.log10(lv):-90; vuSm=Math.max(vuSm*0.9, clamp((db+50)/50,0,1));
+    const lv=micLevel(), db=lv>0?20*Math.log10(lv):-90;
+    if(lv>1e-4) lastSound=now; else if(now-lastSound>4000 && !S.recPaused){ lastSound=now; toast('⚠ O microfone não está a captar som. Verifique a permissão do microfone.',4000); } vuSm=Math.max(vuSm*0.9, clamp((db+50)/50,0,1));
     const vu=$('#vu'); vu.style.setProperty('--l',(vuSm*100).toFixed(0)+'%'); vu.style.background=`linear-gradient(90deg,${lv>0.95?'#ff2d2d':'#3ddc84'} var(--l,0%),#0006 var(--l,0%))`; }
   requestAnimationFrame(loop);
 }
@@ -760,6 +783,7 @@ $('#mirrorChk').checked=store.get('mirror',true); $('#mirrorChk').onchange({targ
 $('#lipHudChk').checked=store.get('lipHud',true);
 
 $('#startBtn').onclick=async()=>{
+  unlockAudio();   // lets the microphone check run on iPhone
   try{
     await startCamera();
     $('#start').classList.add('hidden');
