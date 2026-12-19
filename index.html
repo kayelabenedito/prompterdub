@@ -192,7 +192,9 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
     <div><label class="f">Formatos gravados</label><select id="fmtSel"><option value="both">9:16 + 16:9 (ao mesmo tempo)</option><option value="v">Somente 9:16</option><option value="h">Somente 16:9</option></select></div>
   </div>
   <div class="grid2">
-    <div><label class="f">Qualidade da gravação</label><select id="resSel"><option value="720">HD 720p</option><option value="1080" selected>Full HD 1080p</option><option value="2160">4K 2160p (aparelhos potentes)</option></select></div>
+    <div><label class="f">Qualidade da gravação</label><select id="resSel"><option value="720">HD 720p</option><option value="1080" selected>Full HD 1080p</option><option value="1440">QHD 1440p</option><option value="2160">4K 2160p (aparelhos potentes)</option></select></div>
+    <div><label class="f">Fluidez (quadros por segundo)</label><select id="fpsSel"><option value="30" selected>30 fps (padrão)</option><option value="60">60 fps (movimento mais suave)</option></select></div>
+    <div><label class="f">Captura da câmera</label><select id="capSel"><option value="max" selected>Máxima do aparelho (mais nítida)</option><option value="match">Igual à gravação (mais leve)</option></select></div>
     <div><label class="f">Resolução real da câmera</label><div class="note" id="camRes" style="padding-top:10px">–</div></div>
   </div>
   <h3>Microfone</h3>
@@ -309,8 +311,10 @@ let stream=null;
 
 async function startCamera(deviceId){
   if(stream) stream.getTracks().forEach(t=>t.stop());
-  const res=+$('#resSel').value, long=Math.round(res*16/9);
-  const v = Object.assign(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'}, {width:{ideal:long}, height:{ideal:res}, frameRate:{ideal:30}});
+  const res=+$('#resSel').value, fps=FPS();
+  // capture above the output size: the crop/zoom of auto framing keeps full sharpness
+  const capH = $('#capSel').value==='match' ? res : Math.max(2160, res), capW=Math.round(capH*16/9);
+  const v = Object.assign(deviceId?{deviceId:{exact:deviceId}}:{facingMode:'user'}, {width:{ideal:capW}, height:{ideal:capH}, frameRate:{ideal:fps}});
   setCanvasRes(res);
   let level=0;
   stream = await navigator.mediaDevices.getUserMedia({video:v, audio:micConstraints(level)});
@@ -320,6 +324,7 @@ async function startCamera(deviceId){
     stream = await navigator.mediaDevices.getUserMedia({video:v, audio:micConstraints(level)});
   }
   if(level>0){ logDub('Microfone: modo compatível '+level); toast('Microfone ajustado para o modo compatível deste aparelho.',4000); }
+  await tuneCamera(stream.getVideoTracks()[0], fps);
   camVideo.srcObject = stream;
   await new Promise(r=>{ if(camVideo.readyState>=1) r(); else camVideo.onloadedmetadata=r; });
   try{ await camVideo.play(); }catch(e){ console.warn('play',e); }
@@ -330,7 +335,28 @@ async function startCamera(deviceId){
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
   $('#camSel').innerHTML = devs.map((d,i)=>`<option value="${d.deviceId}">${d.label||'Câmera '+(i+1)}</option>`).join('');
   const st = stream.getVideoTracks()[0].getSettings(); if(st.deviceId) $('#camSel').value=st.deviceId;
-  $('#camRes').textContent = `${camVideo.videoWidth}×${camVideo.videoHeight}`;
+  const fr = Math.round(stream.getVideoTracks()[0].getSettings().frameRate||fps);
+  $('#camRes').textContent = `câmera ${camVideo.videoWidth}×${camVideo.videoHeight} · ${fr} fps → grava ${cH.width}×${cH.height} e ${cV.width}×${cV.height}`;
+}
+const FPS=()=>+($('#fpsSel')?.value||30);
+/* Use everything the sensor offers: continuous focus, exposure and white balance, best frame rate */
+async function tuneCamera(track, fps){
+  if(!track) return;
+  let cap={}; try{ cap=track.getCapabilities?.()||{}; }catch{}
+  const adv=[];
+  if(cap.focusMode?.includes('continuous')) adv.push({focusMode:'continuous'});
+  if(cap.exposureMode?.includes('continuous')) adv.push({exposureMode:'continuous'});
+  if(cap.whiteBalanceMode?.includes('continuous')) adv.push({whiteBalanceMode:'continuous'});
+  for(const c of adv){ try{ await track.applyConstraints({advanced:[c]}); }catch(e){ console.warn('tune',c,e); } }
+  // if the camera can do more resolution than it gave us, ask for it
+  try{
+    const st=track.getSettings(), want=$('#capSel').value!=='match';
+    if(want && cap.width?.max && cap.height?.max){
+      const long=Math.max(cap.width.max,cap.height.max), short=Math.min(cap.width.max,cap.height.max);
+      const tW=Math.min(long,3840), tH=Math.min(short,2160);
+      if(Math.max(st.width,st.height)<tW) await track.applyConstraints({width:{ideal:tW},height:{ideal:tH},frameRate:{ideal:fps}});
+    }
+  }catch(e){ console.warn('tune res',e); }
 }
 /* ---------- Microphone: recording quality, not voice-call processing ---------- */
 function micConstraints(level){
@@ -391,8 +417,10 @@ function micLevel(){
   let pk=0; for(const v of micChain.buf) pk=Math.max(pk,Math.abs(v)); return pk;
 }
 function dropMicChain(){ try{ micChain?.src.disconnect(); micChain?.mtr?.stop(); }catch{} micChain=null; }
-function setCanvasRes(res){ const long=Math.round(res*16/9); cV.width=res; cV.height=long; cH.width=long; cH.height=res; store.set('res',res); }
-function bitrateFor(w,h){ return Math.round(w*h*30*0.2); } // ~12 Mbps @1080p, ~50 Mbps @4K
+function setCanvasRes(res){ const long=Math.round(res*16/9); cV.width=res; cV.height=long; cH.width=long; cH.height=res; store.set('res',res);
+  for(const x of [xV,xH]){ x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; } }
+// generous bitrate: ~19 Mbps @1080p30, ~37 Mbps @1080p60, ~60 Mbps @4K (cap)
+function bitrateFor(w,h,fps=FPS()){ return Math.round(Math.min(60e6, Math.max(4e6, w*h*fps*0.3))); }
 /* ---------- Auto framing: each format follows the face ---------- */
 const FRAME={face:null, t:0}, crops={};
 function targetCrop(W,H,vw,vh,key){
@@ -574,7 +602,8 @@ function lipIntervals(tl, minGap=0.35, minLen=0.25){
 let recorders=[], recStartPerf=0, recAccum=0, recResumeAt=0;
 function recTime(){ if(!S.recording) return 0; return (recAccum + (S.recPaused?0:(performance.now()-recResumeAt)))/1000; }
 function pickMime(){
-  for(const m of ['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
+  // HEVC (H.265) first: same file size, clearly more detail. Then H.264.
+  for(const m of ['video/mp4;codecs=hvc1,mp4a.40.2','video/mp4;codecs=hev1,mp4a.40.2','video/mp4;codecs=avc1.640033,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
     if(window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
   return '';
 }
@@ -587,7 +616,7 @@ function startRecording(){
   const processed = raw ? buildMicChain(raw) : null;
   const audio = processed || raw;
   recorders = targets.map(([label,canvas])=>{
-    const cs = canvas.captureStream(30);
+    const cs = canvas.captureStream(FPS());
     if(audio) cs.addTrack(processed ? audio : audio.clone());
     const r = new MediaRecorder(cs, mime?{mimeType:mime, videoBitsPerSecond:bitrateFor(canvas.width,canvas.height), audioBitsPerSecond:256000}:undefined);
     const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
@@ -633,11 +662,14 @@ function fuseSegments(asr, tl, dur){
 /* ===================== Main loop ===================== */
 let last=performance.now(), lipFrame=0;
 let vuSm=0, lastSound=performance.now();
+let drawAcc=1;
 function loop(now){
   const dt=(now-last)/1000; last=now;
   // camera -> canvases
-  if(camVideo.readyState>=2){
-    drawFramed(xV,cV.width,cV.height,'v',dt); drawFramed(xH,cH.width,cH.height,'h',dt);
+  // draw at the chosen frame rate (ProMotion screens call this up to 120×/s)
+  drawAcc+=dt;
+  if(camVideo.readyState>=2 && drawAcc >= 1/FPS()-0.004){
+    drawFramed(xV,cV.width,cV.height,'v',drawAcc); drawFramed(xH,cH.width,cH.height,'h',drawAcc); drawAcc=0;
   }
   // lips (every other frame)
   const wantLips = S.lip || S.recording || $('#autoFrame').checked || !$('#lipHud').classList.contains('hidden');
@@ -777,6 +809,9 @@ $('#elTest').onclick=async()=>{ store.set('elKey',$('#elKey').value.trim()); $('
 $('#asrModel').value=store.get('asrModel','Xenova/whisper-base');
 $('#asrModel').onchange=e=>{ store.set('asrModel',e.target.value); asrPipe=null; };
 $('#resSel').value=String(store.get('res',1080));
+$('#fpsSel').value=String(store.get('fps',30)); $('#capSel').value=store.get('cap','max');
+for(const id of ['fpsSel','capSel']) $('#'+id).onchange=()=>{ store.set(id==='fpsSel'?'fps':'cap', id==='fpsSel'?+$('#fpsSel').value:$('#capSel').value);
+  if(S.recording){ toast('Pare a gravação antes de mudar.'); return; } if(stream) startCamera($('#camSel').value).catch(e=>toast(e.message)); };
 $('#resSel').onchange=()=>{ if(S.recording){ toast('Pare a gravação antes de mudar a qualidade.'); return; } if(stream) startCamera($('#camSel').value).catch(e=>toast(e.message)); else setCanvasRes(+$('#resSel').value); };
 $('#readPos').oninput=applyScroll;
 $('#mirrorChk').checked=store.get('mirror',true); $('#mirrorChk').onchange({target:$('#mirrorChk')});
@@ -1152,7 +1187,7 @@ async function exportVideo(recd, opt, onProg){
     const dest=ac.createMediaStreamDestination();
     const g=ac.createGain(); g.gain.value=dub?opt.origVol:1; g.connect(dest);
     const segs = dub ? recd.segments.filter(s=>s.buf).map(s=>({s,done:false})) : [];
-    const out=new MediaStream([...c.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const out=new MediaStream([...c.captureStream(FPS()).getVideoTracks(), ...dest.stream.getAudioTracks()]);
     const mime=pickMime(); const r=new MediaRecorder(out, mime?{mimeType:mime,videoBitsPerSecond:bitrateFor(W,H),audioBitsPerSecond:256000}:undefined);
     const chunks=[]; r.ondataavailable=e=>e.data.size&&chunks.push(e.data);
     const stopped=new Promise(res=>r.onstop=res);
