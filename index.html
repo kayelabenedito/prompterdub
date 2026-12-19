@@ -1078,7 +1078,24 @@ function download(blob,name){ const a=document.createElement('a'); a.href=URL.cr
 /* Save to the iPhone Photos (share sheet → “Salvar Vídeo”); download where sharing files is unavailable */
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 function toFile(it){ return new File([it.blob], it.name, {type:(it.blob.type||'video/mp4').split(';')[0]}); }
+/* Native iPhone app (Capacitor): write the file, then save it straight into Photos */
+const isNative = !!window.Capacitor?.isNativePlatform?.();
+const blobToB64 = b => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]||''); r.onerror=()=>rej(r.error); r.readAsDataURL(b); });
+async function nativeSave(it){
+  const FS=Capacitor.registerPlugin('Filesystem'), Media=Capacitor.registerPlugin('Media');
+  const path=`pd_${Date.now()}_${it.name}`, CH=3*1024*1024;
+  for(let off=0; off<it.blob.size; off+=CH){
+    const data=await blobToB64(it.blob.slice(off,off+CH));
+    if(off===0) await FS.writeFile({path, data, directory:'CACHE'}); else await FS.appendFile({path, data, directory:'CACHE'});
+  }
+  const {uri}=await FS.getUri({path, directory:'CACHE'});
+  try{ await Media.saveVideo({path:uri}); } finally { FS.deleteFile({path, directory:'CACHE'}).catch(()=>{}); }
+}
 async function saveToGallery(items){
+  if(isNative){
+    try{ toast('Salvando na galeria…',20000); for(const it of items) await nativeSave(it); toast(items.length>1?'✔ Vídeos salvos na galeria':'✔ Vídeo salvo na galeria'); return; }
+    catch(e){ console.error(e); toast('Não foi possível salvar na galeria: '+(e.message||e)+'. Verifique em Ajustes → PrompterDub → Fotos.',7000); return; }
+  }
   const files=items.map(toFile);
   if(navigator.canShare && navigator.canShare({files})){
     try{ await navigator.share({files}); toast(isIOS?'Toque em “Salvar Vídeo” para guardar na galeria.':'Compartilhado ✔'); return; }
@@ -1089,7 +1106,7 @@ async function saveToGallery(items){
 }
 function offerSave(items){
   if(!items.length) return;
-  $('#saveHint').textContent = isIOS
+  $('#saveHint').textContent = isNative ? 'Toque num botão para guardar o vídeo direto na galeria de Fotos.' : isIOS
     ? 'Toque num botão e, na tela seguinte, escolha “Salvar Vídeo”. O vídeo vai para a galeria de Fotos.'
     : 'Toque num botão para salvar o vídeo no seu aparelho.';
   const box=$('#saveBtns'); box.innerHTML='';
