@@ -403,7 +403,7 @@ async function startCamera(deviceId){
 const FPS=()=>+($('#fpsSel')?.value||30);
 /* Use everything the sensor offers: continuous focus, exposure and white balance, best frame rate */
 async function tuneCamera(track, fps){
-  if(!track) return;
+  if(!track || isIOS) return;   // iPhone: changing the camera mid-capture can silence the microphone
   let cap={}; try{ cap=track.getCapabilities?.()||{}; }catch{}
   const adv=[];
   if(cap.focusMode?.includes('continuous')) adv.push({focusMode:'continuous'});
@@ -664,13 +664,22 @@ function lipIntervals(tl, minGap=0.35, minLen=0.25){
 let recorders=[], recStartPerf=0, recAccum=0, recResumeAt=0;
 function recTime(){ if(!S.recording) return 0; return (recAccum + (S.recPaused?0:(performance.now()-recResumeAt)))/1000; }
 function pickMime(){
-  // HEVC (H.265) first: same file size, clearly more detail. Then H.264.
-  for(const m of ['video/mp4;codecs=hvc1,mp4a.40.2','video/mp4;codecs=hev1,mp4a.40.2','video/mp4;codecs=avc1.640033,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
+  // H.264 + AAC: the combination the iPhone records reliably with sound (HEVC could drop the audio)
+  for(const m of ['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
     if(window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
   return '';
 }
-function startRecording(){
+async function ensureMic(){
+  const a=stream?.getAudioTracks()[0];
+  if(a && a.readyState==='live' && !a.muted && a.enabled) return true;
+  logDub('Microfone '+(a?`${a.readyState}${a.muted?' / mudo':''}`:'ausente')+': a reabrir');
+  try{ await startCamera($('#camSel').value||undefined); }catch(e){ logDub('Reabrir microfone: '+e.message); }
+  const b=stream?.getAudioTracks()[0];
+  return !!(b && b.readyState==='live');
+}
+async function startRecording(){
   if(!stream){ toast('Câmera não está ativa.'); return; }
+  if(!await ensureMic()) toast('⚠ Sem microfone: o vídeo vai ser gravado sem som. Verifique Ajustes → PrompterDub → Microfone.',6000);
   const fmt=$('#fmtSel').value, mime=pickMime();
   const targets=[]; if(fmt!=='h') targets.push(['9:16',cV]); if(fmt!=='v') targets.push(['16:9',cH]);
   const raw = stream.getAudioTracks()[0];
@@ -704,8 +713,21 @@ async function stopRecording(){
     files: outs.map(o=>({label:o.label, blob:o.blob, url:URL.createObjectURL(o.blob)})),
     lipTimeline:[...lipTimeline], segments:segs, srcLang:S.srcLang });
   const r0=S.recordings[0];
+  checkRecSound(r0);
   offerSave(r0.files.map(f=>({label:f.label, blob:f.blob, name:`${safe(r0.name)}_${f.label.replace(':','x')}.${ext(f.blob)}`})));
   renderRecordings();
+}
+/* Did the file get sound? (only for files small enough to read quickly) */
+async function checkRecSound(recd){
+  const f=recd.files[0]; if(!f || f.blob.size>150e6) return;
+  try{
+    const b=await AC().decodeAudioData(await f.blob.arrayBuffer()); f.audioBuf=b;
+    let p=0; for(let c=0;c<b.numberOfChannels;c++){ const d=b.getChannelData(c); for(let i=0;i<d.length;i+=5) p=Math.max(p,Math.abs(d[i])); }
+    if(p<0.002){ const a=stream?.getAudioTracks()[0];
+      const m=`Gravação sem som (pico ${(20*Math.log10(p+1e-9)).toFixed(0)} dB · formato ${f.blob.type||'?'} · microfone ${a?a.readyState+(a.muted?' mudo':''):'ausente'}).`;
+      logDub(m); toast('⚠ '+m+' O microfone vai ser reaberto: grave de novo.',8000);
+      startCamera($('#camSel').value||undefined).catch(()=>{}); }
+  }catch(e){ logDub('Gravação: áudio ilegível ('+(e.message||e)+') · formato '+(f.blob.type||'?')); toast('⚠ Não consegui ler o som desta gravação ('+(f.blob.type||'?')+').',6000); }
 }
 /* Combine speech segments (from ASR) with lip intervals for accurate lip-sync timing */
 function fuseSegments(asr, tl, dur){
@@ -792,7 +814,8 @@ $('#pauseBtn').onclick=()=>{
   } else S.paused=!S.paused;
   updateUI();
 };
-$('#recBtn').onclick=()=> S.recording ? stopRecording() : startRecording();
+let recBusy=false;
+$('#recBtn').onclick=async()=>{ if(recBusy) return; recBusy=true; try{ await (S.recording ? stopRecording() : startRecording()); } finally{ recBusy=false; } };
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.modal').classList.add('hidden'));
 document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{ if(e.target===m) m.classList.add('hidden'); });
 /* ---------- Script editor ---------- */
