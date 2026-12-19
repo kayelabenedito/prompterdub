@@ -96,6 +96,15 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
 #start{position:fixed;inset:0;background:var(--bg);z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
 #start h1{margin:0;font-size:28px}
 #start p{color:var(--muted);max-width:520px;line-height:1.5}
+/* video editor */
+#saveModal{z-index:26}
+.vedwrap{display:flex;justify-content:center;background:#000;border-radius:10px;overflow:hidden}
+#vedCv{max-height:42vh;max-width:100%;display:block}
+#vedTl{width:100%;height:70px;display:block;background:#0f0f12;border-radius:8px;margin-top:8px;touch-action:manipulation;cursor:pointer}
+.vedsubs{max-height:30vh;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.vedsubs div{display:grid;grid-template-columns:64px 1fr;gap:6px;align-items:start}
+.vedsubs textarea{min-height:40px;font-size:13px;padding:6px}
+.vedsubs span{font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);padding-top:8px}
 @media (max-width:760px){
   #stage{flex-direction:column}
   #pV{height:auto;width:auto;flex:1;min-height:0}
@@ -251,6 +260,65 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
   <p class="note" id="saveHint"></p>
   <div class="actions" id="saveBtns" style="justify-content:center"></div>
   <div class="actions" style="justify-content:center"><button class="btn" data-close>Agora não</button></div>
+</div></div>
+
+<!-- VIDEO EDITOR -->
+<div class="modal hidden" id="vedModal"><div class="sheet">
+  <h2>🎬 Editor de vídeo <button class="x" id="vedClose">✕</button></h2>
+  <div class="vedwrap"><canvas id="vedCv" width="540" height="960"></canvas></div>
+  <canvas id="vedTl"></canvas>
+  <div class="note" id="vedInfo">–</div>
+  <div class="actions">
+    <button class="btn pri" id="vedPlay">▶ Pré-visualizar edição</button>
+    <button class="btn" id="vedStop">■ Parar</button>
+    <select id="vedTap" style="width:auto;flex:1 1 220px"><option value="cut">Toque na linha do tempo: cortar ou restaurar um silêncio</option><option value="zoom">Toque na linha do tempo: pôr ou tirar um zoom</option><option value="seek">Toque na linha do tempo: ver esse momento</option></select>
+  </div>
+  <div class="note" id="vedStatus"></div>
+
+  <h3>✂️ Cortar silêncios</h3>
+  <label class="check"><input type="checkbox" id="vedCut" checked> Remover pausas e silêncios automaticamente</label>
+  <div class="grid2">
+    <div><label class="f">Sensibilidade: <span id="vedSensV"></span></label><input type="range" id="vedSens" min="10" max="70" value="35"></div>
+    <div><label class="f">Pausa mínima para cortar: <span id="vedMinV"></span></label><input type="range" id="vedMin" min="20" max="200" value="55"></div>
+    <div><label class="f">Respiro antes e depois da fala: <span id="vedPadV"></span></label><input type="range" id="vedPad" min="0" max="40" value="12"></div>
+  </div>
+  <p class="note">Na linha do tempo: vermelho = cortado · amarelo tracejado = silêncio que você manteve · azul = legendas · losango amarelo = zoom.</p>
+
+  <h3>💬 Legendas</h3>
+  <div class="grid2">
+    <div><label class="f">Idioma das legendas</label><select id="vedSubLang"></select></div>
+    <div><label class="f">Estilo</label><select id="vedSubStyle"><option value="pop">Destaque palavra a palavra</option><option value="classic">Clássica (frase inteira)</option><option value="box">Caixa escura</option></select></div>
+    <div><label class="f">Posição</label><select id="vedSubPos"><option value="bottom">Embaixo</option><option value="middle">No meio</option><option value="top">Em cima</option></select></div>
+    <div style="align-self:end"><button class="btn" id="vedGenSubs">✨ Gerar legendas da fala</button></div>
+  </div>
+  <div class="vedsubs" id="vedSubList"></div>
+
+  <h3>🎵 Trilha sonora sem direitos autorais</h3>
+  <div class="grid2">
+    <div><label class="f">Música</label><select id="vedMusic"><option value="none">Sem música</option><option value="calm">Calma (piano e pads)</option><option value="corporate">Corporativa (leve e positiva)</option><option value="upbeat">Animada (batida pop)</option><option value="cinematic">Cinematográfica (épica)</option><option value="file">Importar um ficheiro meu…</option></select></div>
+    <div style="align-self:end;display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="vedSeed">🎲 Outra variação</button><label class="btn">📂 Importar música<input type="file" id="vedMusicFile" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden></label></div>
+    <div><label class="f">Volume da música: <span id="vedMVolV"></span></label><input type="range" id="vedMVol" min="0" max="60" value="18"></div>
+    <div><label class="f">Volume da voz: <span id="vedVVolV"></span></label><input type="range" id="vedVVol" min="50" max="150" value="100"></div>
+  </div>
+  <label class="check"><input type="checkbox" id="vedDuck" checked> Baixar a música automaticamente quando você fala</label>
+  <label class="check hidden" id="vedDubRow"><input type="checkbox" id="vedUseDub"> Usar a voz dublada (<span id="vedDubLang"></span>) em vez da voz original</label>
+  <p class="note">As músicas Calma, Corporativa, Animada e Cinematográfica são compostas pelo próprio app no seu aparelho: são suas e não têm direitos autorais de terceiros. Cada “Outra variação” cria uma música nova. Também pode importar um MP3 seu, por exemplo da Biblioteca de Áudio do YouTube ou do Pixabay Music.</p>
+
+  <h3>🔍 Zoom</h3>
+  <div class="grid2">
+    <div><label class="f">Zoom automático</label><select id="vedZoom"><option value="smooth">Suave: aproxima e afasta a cada frase</option><option value="cut">Rápido: alterna a cada corte (disfarça os cortes)</option><option value="both">Os dois juntos</option><option value="none">Sem zoom automático</option></select></div>
+    <div><label class="f">Intensidade: <span id="vedZIntV"></span></label><input type="range" id="vedZInt" min="5" max="35" value="14"></div>
+  </div>
+  <label class="check"><input type="checkbox" id="vedZoomHL" checked> Zoom forte nas frases com palavras destacadas (**assim**) no roteiro</label>
+  <div class="actions"><button class="btn" id="vedZoomAdd">+ Zoom no momento atual</button><button class="btn" id="vedZoomClr">Limpar zooms manuais</button></div>
+
+  <h3>⬇ Exportar</h3>
+  <div class="grid2">
+    <div><label class="f">Formato</label><select id="vedOrient"><option value="v">Vertical 9:16</option><option value="h">Horizontal 16:9</option></select></div>
+    <div><label class="f">Resolução</label><select id="vedRes"><option value="720">HD 720p</option><option value="1080" selected>Full HD 1080p</option><option value="1440">2K 1440p</option><option value="2160">4K 2160p</option></select></div>
+  </div>
+  <div class="actions"><button class="btn pri" id="vedExport">⬇ Exportar vídeo editado</button></div>
+  <p class="note">A exportação leva mais ou menos o tempo do vídeo já editado. Deixe o app aberto até terminar. O vídeo pronto aparece na lista de gravações (pode ser dublado) e é oferecido para salvar na galeria.</p>
 </div></div>
 
 <div id="toast" class="hidden"></div>
@@ -1341,6 +1409,7 @@ function renderRecordings(){
         ${dub?`<div><label class="f">Volume do áudio original sob a dublagem</label><input type="range" data-orig min="0" max="100" value="${recd.origVol??8}"></div>`:''}
       </div>
       <div class="actions">
+        <button class="btn pri" data-act="edit">🎬 Editor de vídeo</button>
         <button class="btn pri" data-act="auto">✨ Dublar automaticamente</button>
         <button class="btn" data-act="asr">1 · Transcrever</button>
         <button class="btn" data-act="tr" ${cols.length?'':'disabled'}>2 · Traduzir${cols.length?' ('+cols.map(l=>l.slice(0,2).toUpperCase()).join(', ')+')':''}</button>
@@ -1392,6 +1461,7 @@ function renderRecordings(){
     const orig=()=>(recd.origVol??8)/100;
     const run=async(label,fn)=>{ st(label+'…'); el.querySelectorAll('.btn').forEach(b=>b.disabled=true);
       try{ await fn(); renderRecordings(); toast(label+' ✔'); }catch(e){ console.error(e); logDub(label+': '+(e.message||e)); st('⚠ '+(e.message||e)); el.querySelectorAll('.btn').forEach(b=>b.disabled=false); } };
+    on('[data-act=edit]','onclick',()=>{ unlockAudio(); $('#dubModal').classList.add('hidden'); openVideoEditor(recd).catch(e=>toast(e.message||String(e))); });
     on('[data-act=asr]','onclick',()=>run('Transcrição',()=>transcribe(recd,st)));
     on('[data-act=tr]','onclick',()=>run('Tradução',async()=>{
       if(!recd.segments.some(s=>s.text)) throw new Error('Não há texto para traduzir. Transcreva primeiro ou digite as falas.');
@@ -1414,6 +1484,420 @@ function renderRecordings(){
     box.append(el);
   });
 }
+
+/* ===================== Video editor: silence cuts, subtitles, music, zoom ===================== */
+const VED={recd:null, E:null, v:null, vUrl:''};
+const VED_DEF={cut:true, sens:35, minSil:55, pad:12, subLang:'src', subStyle:'pop', subPos:'bottom', music:'calm', seed:1,
+  musicVol:18, voiceVol:100, duck:true, useDub:false, zoom:'smooth', zoomInt:14, zoomHL:true, res:'1080'};
+const VED_KEEP=['cut','sens','minSil','pad','subStyle','subPos','music','musicVol','voiceVol','duck','zoom','zoomInt','zoomHL','res'];
+
+/* ---- audio analysis: loudness every 20 ms ---- */
+function vedAnalyze(buf){
+  const hop=0.02, sr=buf.sampleRate, H=Math.max(1,Math.round(hop*sr)), n=Math.floor(buf.length/H);
+  const chs=[...Array(buf.numberOfChannels)].map((_,c)=>buf.getChannelData(c)), env=new Float32Array(n);
+  for(let i=0;i<n;i++){ let s=0; for(const ch of chs) for(let j=i*H,e=j+H;j<e;j++) s+=ch[j]*ch[j]; env[i]=10*Math.log10(s/(H*chs.length)+1e-12); }
+  const so=Float32Array.from(env).sort();
+  return {buf, env, hop, dur:buf.duration, floor:so[Math.floor(n*0.1)]??-90, loud:so[Math.floor(n*0.95)]??-20};
+}
+/* silent stretches long enough to cut (source time) */
+function vedRegions(E){
+  const A=E._A; if(!A) return [];
+  const thr=A.floor+(A.loud-A.floor)*(E.sens/100), n=A.env.length, out=[]; let st=-1;
+  if(A.loud-A.floor<6) return [];                        // no clear speech/silence contrast
+  for(let i=0;i<=n;i++){
+    const sil=i<n && A.env[i]<thr;
+    if(sil && st<0) st=i;
+    if(!sil && st>=0){
+      const a=st*A.hop, b=Math.min(A.dur,i*A.hop), edge=st===0||i===n;
+      if(!(st===0&&i===n) && (b-a>=E.minSil/100 || edge)) out.push({a:st===0?0:a+E.pad/100, b:i===n?A.dur:b-E.pad/100});
+      st=-1;
+    }
+  }
+  return out.filter(r=>r.b-r.a>0.08);
+}
+const vedRid = r => r.a.toFixed(2);
+function vedKeeps(E){
+  const dur=E._A?.dur || E._dur || 1;
+  if(!E.cut || !E._A) return [{a:0,b:dur}];
+  const ks=[]; let t=0;
+  for(const c of vedRegions(E)){ if(E.restored?.[vedRid(c)]) continue; if(c.a-t>0.12) ks.push({a:t,b:c.a}); t=Math.max(t,c.b); }
+  if(dur-t>0.12) ks.push({a:t,b:dur});
+  return ks.length?ks:[{a:0,b:dur}];
+}
+function vedOffsets(ks){ const o=[]; let t=0; for(const k of ks){ o.push(t); t+=k.b-k.a; } o.total=t; return o; }
+function vedSrcToOut(t, ks, offs){
+  for(let i=0;i<ks.length;i++){ const k=ks[i]; if(t<k.a) return offs[i]; if(t<=k.b) return offs[i]+t-k.a; }
+  return null;
+}
+
+/* ---- royalty-free music, composed on the device ---- */
+function rng(a){ return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+async function genMusic(style, seed){
+  const R=rng(seed*9973+style.length*131);
+  const bpm={calm:72, corporate:100, upbeat:118, cinematic:76}[style]||90;
+  const beat=60/bpm, bar=beat*4, bars=16, L=bars*bar, tail=3, SR=44100;
+  const off=new OfflineAudioContext(2, Math.ceil((L+tail)*SR), SR);
+  const bus=off.createGain(); bus.gain.value=0.6; bus.connect(off.destination);
+  const rev=off.createConvolver(), ir=off.createBuffer(2, SR*2.6, SR);
+  for(let c=0;c<2;c++){ const d=ir.getChannelData(c); for(let i=0;i<d.length;i++) d[i]=(R()*2-1)*Math.pow(1-i/d.length,3); }
+  rev.buffer=ir; const wet=off.createGain(); wet.gain.value=style==='upbeat'?0.12:style==='corporate'?0.18:0.32;
+  bus.connect(rev); rev.connect(wet).connect(off.destination);
+  const noise=off.createBuffer(1,SR,SR); { const d=noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=R()*2-1; }
+  const key=48+[0,2,5,7,-3,-5][Math.floor(R()*6)], minor=style==='cinematic';
+  const PROGS = minor ? [[[0,'m'],[8,'M'],[3,'M'],[10,'M']],[[0,'m'],[5,'m'],[8,'M'],[7,'M']],[[0,'m'],[10,'M'],[8,'M'],[7,'M']]]
+                      : [[[0,'M'],[7,'M'],[9,'m'],[5,'M']],[[9,'m'],[5,'M'],[0,'M'],[7,'M']],[[0,'M'],[9,'m'],[5,'M'],[7,'M']],[[5,'M'],[0,'M'],[7,'M'],[9,'m']]];
+  const prog=PROGS[Math.floor(R()*PROGS.length)];
+  const mf=m=>440*2**((m-69)/12);
+  const chord=(c,oct)=>[0,c[1]==='m'?3:4,7].map(iv=>key+c[0]+iv+oct);
+  const osc=(type,f,t,stop,det=0)=>{ const o=off.createOscillator(); o.type=type; o.frequency.value=f; o.detune.value=det; o.start(t); o.stop(stop); return o; };
+  const nsrc=(t,stop)=>{ const s=off.createBufferSource(); s.buffer=noise; s.start(t, R()*0.5); s.stop(stop); return s; };
+  const pad=(t,notes,d,v,cut=1000)=>{ const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=cut; const g=off.createGain();
+    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+Math.min(0.9,d*0.4)); g.gain.setValueAtTime(v,t+d-0.05); g.gain.linearRampToValueAtTime(0,t+d+1);
+    lp.connect(g).connect(bus); for(const n of notes) for(const dt of [-9,9]) osc('sawtooth',mf(n),t,t+d+1.1,dt).connect(lp); };
+  const piano=(t,n,v)=>{ const g=off.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+0.006); g.gain.setTargetAtTime(0,t+0.01,0.4);
+    g.connect(bus); osc('triangle',mf(n),t,t+2.2).connect(g); const g2=off.createGain(); g2.gain.value=0.3; g2.connect(g); osc('sine',mf(n+12),t,t+2.2).connect(g2); };
+  const pluck=(t,n,v)=>{ const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.setValueAtTime(2800,t); lp.frequency.setTargetAtTime(450,t,0.07);
+    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.005,0.12); lp.connect(g).connect(bus); osc('square',mf(n),t,t+0.9).connect(lp); };
+  const bass=(t,n,d,v)=>{ const g=off.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+0.01); g.gain.setValueAtTime(v,t+Math.max(0.02,d-0.06)); g.gain.linearRampToValueAtTime(0,t+d);
+    const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=500; lp.connect(g).connect(bus); osc('sine',mf(n),t,t+d+0.05).connect(lp); osc('triangle',mf(n),t,t+d+0.05).connect(lp); };
+  const kick=(t,v)=>{ const o=osc('sine',140,t,t+0.5), g=off.createGain(); o.frequency.setValueAtTime(140,t); o.frequency.exponentialRampToValueAtTime(42,t+0.12);
+    g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.42); o.connect(g).connect(bus); };
+  const clap=(t,v)=>{ const s=nsrc(t,t+0.35), f=off.createBiquadFilter(); f.type='bandpass'; f.frequency.value=1600; f.Q.value=0.8;
+    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.004,0.055); s.connect(f).connect(g).connect(bus); };
+  const hat=(t,v,open)=>{ const s=nsrc(t,t+0.45), f=off.createBiquadFilter(); f.type='highpass'; f.frequency.value=7200;
+    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.002,open?0.08:0.016); s.connect(f).connect(g).connect(bus); };
+  const boom=(t,v)=>{ const o=osc('sine',75,t,t+3), g=off.createGain(); o.frequency.setValueAtTime(75,t); o.frequency.exponentialRampToValueAtTime(34,t+1.2);
+    g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.01,0.5); o.connect(g).connect(bus);
+    const s=nsrc(t,t+1.5), f=off.createBiquadFilter(); f.type='lowpass'; f.frequency.value=220; const g2=off.createGain(); g2.gain.setValueAtTime(v*0.6,t); g2.gain.setTargetAtTime(0,t+0.01,0.25); s.connect(f).connect(g2).connect(bus); };
+  const arp=[[0,1,2,3,2,1,2,1],[0,2,1,2,3,2,1,2],[0,1,2,1,3,1,2,1]][Math.floor(R()*3)];
+  for(let b=0;b<bars;b++){
+    const c=prog[b%4], t0=b*bar, late=b>=8, root=key+c[0];
+    if(style==='calm'){
+      pad(t0, chord(c,12), bar, 0.016);
+      bass(t0, root-12, bar*0.95, 0.16);
+      const tones=[...chord(c,24), root+36];
+      arp.forEach((ix,i)=>{ if(!late && R()<0.15) return; piano(t0+i*beat/2, tones[ix], 0.07+R()*0.04); });
+      if(late && b%2===0) piano(t0, root+36+[0,4,7][Math.floor(R()*3)], 0.06);
+    } else if(style==='corporate'){
+      pad(t0, chord(c,12), bar, 0.008, 1400);
+      const tones=chord(c,24);
+      arp.forEach((ix,i)=>pluck(t0+i*beat/2, tones[ix%3]+(ix===3?12:0), i%2?0.085:0.06));
+      for(let k=0;k<4;k++){
+        if(b>=2 && (k===0||k===2)) kick(t0+k*beat, 0.75);
+        if(b>=2 && (k===1||k===3)) clap(t0+k*beat, 0.22);
+        bass(t0+k*beat, root-12, beat*0.45, 0.14); bass(t0+(k+0.5)*beat, root-12, beat*0.4, 0.1);
+      }
+      if(late) kick(t0+2.5*beat,0.5);
+      for(let k=0;k<16;k++) hat(t0+k*beat/4, k%2?0.018:0.032, false);
+    } else if(style==='upbeat'){
+      pad(t0, chord(c,12), bar, 0.008, 1800);
+      for(let k=0;k<4;k++){
+        kick(t0+k*beat, 0.9);
+        if(k===1||k===3) clap(t0+k*beat, 0.3);
+        hat(t0+(k+0.5)*beat, 0.05, true);
+        bass(t0+(k+0.5)*beat, root-12+(k%2?12:0), beat*0.4, 0.16);
+      }
+      for(let k=0;k<16;k++) if(k%2) hat(t0+k*beat/4, 0.016, false);
+      for(const st of [1.5,3.5]) chord(c,24).forEach(n=>pluck(t0+st*beat, n, 0.045));
+      if(late) arp.forEach((ix,i)=>{ if(i%2===0) piano(t0+i*beat/2, chord(c,36)[ix%3], 0.05); });
+    } else { // cinematic
+      pad(t0, [...chord(c,0), root-12], bar, 0.02, 700);
+      bass(t0, root-24, bar*0.98, 0.14);
+      if(b%2===0) boom(t0, 0.55);
+      if(b>=4) for(let i=0;i<8;i++) pluck(t0+i*beat/2, root+24+(i%2?7:0)+(i===6?12:0), 0.04);
+      if(late) for(const k of [0,2]) piano(t0+k*beat, chord(c,36)[Math.floor(R()*3)], 0.06);
+    }
+  }
+  const out=await off.startRendering();
+  const N=Math.floor(L*SR), T=out.length-N, res=new AudioBuffer({numberOfChannels:2, length:N, sampleRate:SR});
+  let peak=1e-6; for(let c=0;c<2;c++){ const d=out.getChannelData(c); for(let i=0;i<T;i++) d[i]+=d[N+i]; for(let i=0;i<N;i++) peak=Math.max(peak,Math.abs(d[i])); }
+  for(let c=0;c<2;c++){ const d=out.getChannelData(c).subarray(0,N); const g=0.9/peak; const o=new Float32Array(N); for(let i=0;i<N;i++) o[i]=d[i]*g; res.copyToChannel(o,c); }
+  return res;
+}
+async function vedMusicBuf(E, st){
+  if(E.music==='none') return null;
+  if(E.music==='file') return E._musicBuf||null;
+  const k=E.music+':'+E.seed;
+  if(E._mbKey!==k){ st?.('Compondo a música…'); E._mb=await genMusic(E.music,E.seed); E._mbKey=k; }
+  return E._mb;
+}
+
+/* ---- final soundtrack: voice (cut) + optional dub + music with ducking ---- */
+function vedSpeech(E, ks, offs, recd, dubOn){
+  const act=[];                              // [outStart,outEnd] where someone speaks
+  if(dubOn){ for(const s of recd.segments) if(s.buf){ const o=vedSrcToOut(s.start,ks,offs); if(o!=null) act.push([o,o+s.buf.duration]); } return act; }
+  const A=E._A; if(!A) return act;
+  const thr=A.floor+(A.loud-A.floor)*0.45;
+  ks.forEach((k,i)=>{ let on=-1; const i0=Math.floor(k.a/A.hop), i1=Math.min(A.env.length,Math.ceil(k.b/A.hop));
+    for(let j=i0;j<=i1;j++){ const sp=j<i1 && A.env[j]>thr, t=offs[i]+Math.max(0,j*A.hop-k.a);
+      if(sp && on<0) on=t; if(!sp && on>=0){ act.push([on,t+0.25]); on=-1; } } });
+  return act.reduce((m,x)=>{ const l=m[m.length-1]; if(l && x[0]<=l[1]+0.3) l[1]=Math.max(l[1],x[1]); else m.push([...x]); return m; },[]);
+}
+async function vedAudio(recd, E, st){
+  const ks=vedKeeps(E), offs=vedOffsets(ks), total=Math.max(0.1,offs.total);
+  const dubOn = E.useDub && hasAudio(recd);
+  const key=JSON.stringify([ks,E.music,E.seed,E.musicVol,E.duck,E.voiceVol,dubOn,E._musicName||'',recd.origVol]);
+  if(E._out && E._outKey===key) return E._out;
+  const mb=await vedMusicBuf(E,st);
+  st?.('Misturando o som…');
+  const SR=48000, off=new OfflineAudioContext(2, Math.ceil(total*SR)+1, SR);
+  const comp=off.createDynamicsCompressor(); comp.threshold.value=-3; comp.knee.value=3; comp.ratio.value=12; comp.attack.value=0.002; comp.release.value=0.15; comp.connect(off.destination);
+  const voice=off.createGain(); voice.gain.value=E.voiceVol/100*(dubOn?(recd.origVol??8)/100:1); voice.connect(comp);
+  if(E._A?.buf) ks.forEach((k,i)=>{ const s=off.createBufferSource(); s.buffer=E._A.buf; const g=off.createGain(), o=offs[i], Ln=k.b-k.a, F=Math.min(0.012,Ln/4);
+    g.gain.setValueAtTime(0,o); g.gain.linearRampToValueAtTime(1,o+F); g.gain.setValueAtTime(1,o+Ln-F); g.gain.linearRampToValueAtTime(0,o+Ln);
+    s.connect(g).connect(voice); s.start(o,k.a,Ln); });
+  if(dubOn){ const dg=off.createGain(); dg.gain.value=E.voiceVol/100; dg.connect(comp);
+    for(const s of recd.segments) if(s.buf){ const o=vedSrcToOut(s.start,ks,offs); if(o==null||o>=total) continue; const b=off.createBufferSource(); b.buffer=s.buf; b.connect(dg); b.start(o); } }
+  if(mb && E.musicVol>0){
+    const src=off.createBufferSource(); src.buffer=mb; src.loop=true;
+    const g=off.createGain(), fade=off.createGain(), base=E.musicVol/100, low=base*0.35;
+    g.gain.setValueAtTime(base,0);
+    if(E.duck) for(const [a,b] of vedSpeech(E,ks,offs,recd,dubOn)){ g.gain.setTargetAtTime(low,Math.max(0,a-0.12),0.07); g.gain.setTargetAtTime(base,b,0.35); }
+    const fi=Math.min(1.2,total/4), fo=Math.min(2.5,total/3);
+    fade.gain.setValueAtTime(0,0); fade.gain.linearRampToValueAtTime(1,fi); fade.gain.setValueAtTime(1,Math.max(fi,total-fo)); fade.gain.linearRampToValueAtTime(0,total);
+    src.connect(g).connect(fade).connect(comp); src.start(0);
+  }
+  E._out=await off.startRendering(); E._outKey=key;
+  return E._out;
+}
+
+/* ---- subtitles ---- */
+const vedLang = (recd,E) => E.subLang==='src' ? recd.srcLang : E.subLang;
+function vedChunks(recd, E){
+  if(E.subLang==='none') return [];
+  const lang=vedLang(recd,E), max={pop:4, box:7, classic:999}[E.subStyle]||999, out=[];
+  for(const s of recd.segments){
+    const text=(txt(recd,s,lang)||'').replace(/\*\*/g,'').trim(); if(!text) continue;
+    const words=text.split(/\s+/), tot=words.reduce((n,w)=>n+w.length+1,0), span=Math.max(0.3,s.end-s.start); let t=s.start;
+    const wt=words.map(w=>{ const d=span*(w.length+1)/tot, r={w,a:t,b:t+d}; t+=d; return r; });
+    for(let i=0;i<wt.length;i+=max){ const g=wt.slice(i,i+max); out.push({a:g[0].a, b:g[g.length-1].b, words:g}); }
+  }
+  for(let i=0;i<out.length-1;i++) if(out[i+1].a-out[i].b<0.35) out[i].b=out[i+1].a;   // no flicker between chunks
+  return out;
+}
+function vedDrawSub(x, W, H, chunk, t, E){
+  const pop=E.subStyle==='pop', fs=Math.round(Math.min(W,H)*(pop?0.075:0.058));
+  x.font=`900 ${fs}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`; x.textBaseline='middle'; x.textAlign='left'; x.lineJoin='round';
+  const words=chunk.words.map(w=>({...w, s:pop?w.w.toUpperCase():w.w})), sp=x.measureText(' ').width, maxW=W*0.86, lines=[[]]; let lw=0;
+  for(const w of words){ w.m=x.measureText(w.s).width; if(lw+w.m>maxW && lines[lines.length-1].length){ lines.push([]); lw=0; } lines[lines.length-1].push(w); lw+=w.m+sp; }
+  const lh=fs*1.22, block=lines.length*lh, cy=E.subPos==='top'?H*0.13+block/2:E.subPos==='middle'?H*0.5:H*0.84-block/2;
+  lines.forEach((ln,li)=>{
+    const width=ln.reduce((n,w)=>n+w.m,0)+sp*(ln.length-1); let xx=(W-width)/2; const y=cy-block/2+lh*(li+0.5);
+    if(E.subStyle==='box'){ x.fillStyle='rgba(0,0,0,.72)'; const p=fs*0.3; x.beginPath(); (x.roundRect?x.roundRect(xx-p,y-lh/2,width+2*p,lh,fs*0.25):x.rect(xx-p,y-lh/2,width+2*p,lh)); x.fill(); }
+    for(const w of ln){
+      const cur=pop && t>=w.a && t<w.b;
+      if(E.subStyle!=='box'){ x.lineWidth=fs*0.2; x.strokeStyle='rgba(0,0,0,.92)'; x.strokeText(w.s,xx,y); }
+      x.fillStyle=cur?'#ffe14d':'#fff'; x.fillText(w.s,xx,y); xx+=w.m+sp;
+    }
+  });
+}
+
+/* ---- zoom ---- */
+function vedHLWords(){ return [...(S.script||'').matchAll(/\*\*(.+?)\*\*/g)].flatMap(m=>m[1].toLowerCase().split(/\W+/u)).filter(w=>w.length>3); }
+function vedZoomEvents(recd, E){
+  const I=E.zoomInt/100, ev=(E.manual||[]).map(m=>({t:m.t, d:m.d||2, s:I*1.4, man:true}));
+  if(E.zoomHL){ const hl=vedHLWords(); if(hl.length) for(const s of recd.segments){ const t=(s.text||'').toLowerCase(); if(hl.some(w=>t.includes(w))) ev.push({t:s.start, d:Math.min(2.5,Math.max(0.8,s.end-s.start)), s:I*1.6}); } }
+  return ev;
+}
+function vedZoomAt(E, t, i){
+  const I=E.zoomInt/100; let z=1;
+  if(E.zoom==='cut'||E.zoom==='both') z*= i%2 ? 1+I*0.8 : 1;
+  if(E.zoom==='smooth'||E.zoom==='both'){
+    const ph=E._phr||[]; let j=-1; for(let q=0;q<ph.length;q++){ if(ph[q].a<=t) j=q; else break; }
+    if(j>=0){ const p=clamp((t-ph[j].a)/Math.max(0.3,ph[j].b-ph[j].a),0,1), e=p*p*(3-2*p); z*= j%2 ? 1+I*(1-e) : 1+I*e; }
+  }
+  for(const v of E._zev||[]){ const l=t-v.t; if(l<0||l>v.d) continue; const r=0.3, e0=l<r?l/r:l>v.d-r?(v.d-l)/r:1, e=e0*e0*(3-2*e0); z*=1+v.s*e; }
+  return z;
+}
+function vedPrep(recd, E){
+  E._chunks=vedChunks(recd,E);
+  const segs=recd.segments.filter(s=>s.end>s.start);
+  E._phr = segs.length ? segs.map(s=>({a:s.start,b:s.end})) : vedKeeps(E);
+  E._zev=vedZoomEvents(recd,E);
+}
+function vedDraw(x, W, H, v, recd, E, t, i){
+  const vw=v.videoWidth, vh=v.videoHeight; if(!vw) return;
+  const z=vedZoomAt(E,t,i), s1=Math.max(W/vw,H/vh), s=s1*z, Px=vw*0.5, Py=vh*0.4;
+  const sx=(W-vw*s1)/2+Px*s1, sy=(H-vh*s1)/2+Py*s1;
+  const ox=clamp(sx-Px*s, W-vw*s, 0), oy=clamp(sy-Py*s, H-vh*s, 0);
+  x.drawImage(v, ox, oy, vw*s, vh*s);
+  const ch=E._chunks?.find(c=>t>=c.a && t<c.b); if(ch) vedDrawSub(x,W,H,ch,t,E);
+}
+
+/* ---- playback / rendering (preview and export share this) ---- */
+const vedFile = (recd,E) => recd.files.find(f=>f.label===(E.orient==='v'?'9:16':'16:9')) || recd.files[0];
+async function vedVideo(recd, E){
+  const f=vedFile(recd,E);
+  if(VED.v && VED.vUrl===f.url) return VED.v;
+  VED.v?.remove(); const v=hiddenVideo(f.url,true); VED.v=v; VED.vUrl=f.url;
+  await new Promise((res,rej)=>{ if(v.readyState>=2) return res(); v.onloadeddata=res; v.onerror=()=>rej(new Error('Não foi possível abrir o vídeo.'));
+    setTimeout(()=>{ if(v.readyState<2) v.play().then(()=>v.pause()).catch(()=>{}); },1500); setTimeout(res,8000); });
+  return v;
+}
+function vedSeek(v,t){ return new Promise(res=>{ if(Math.abs(v.currentTime-t)<0.01 && v.readyState>=2) return res(); const done=()=>{ v.removeEventListener('seeked',done); res(); }; v.addEventListener('seeked',done); v.currentTime=t; setTimeout(done,3000); }); }
+function vedSize(E, preview){
+  const R=preview?Math.min(540,+E.res):+E.res; let W,H;
+  if(E.orient==='v'){ W=R; H=Math.round(R*16/9); } else { W=Math.round(R*16/9); H=R; }
+  return [Math.round(W/2)*2, Math.round(H/2)*2];
+}
+async function vedRun(recd, E, {canvas, record, onProg, st}){
+  const v=await vedVideo(recd,E), ac=AC(); await ac.resume?.();
+  vedPrep(recd,E);
+  const out=await vedAudio(recd,E,st);
+  const ks=vedKeeps(E), offs=vedOffsets(ks), total=offs.total;
+  const x=canvas.getContext('2d'); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high';
+  let dest=null, r=null, chunks=[], stopped=null, mime='';
+  if(record){
+    dest=ac.createMediaStreamDestination();
+    const ms=new MediaStream([...canvas.captureStream(FPS()).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    mime=pickMime(); r=new MediaRecorder(ms, mime?{mimeType:mime, videoBitsPerSecond:bitrateFor(canvas.width,canvas.height), audioBitsPerSecond:256000}:undefined);
+    r.ondataavailable=e=>e.data.size&&chunks.push(e.data); stopped=new Promise(res=>r.onstop=()=>{ ms.getTracks().forEach(t=>t.stop()); res(); });
+  }
+  E.abort=false; E.running=true; st?.(record?'Renderizando…':'A reproduzir…');
+  try{
+    for(let i=0;i<ks.length && !E.abort;i++){
+      const k=ks[i];
+      await vedSeek(v,k.a); vedDraw(x,canvas.width,canvas.height,v,recd,E,k.a,i);
+      try{ await v.play(); }catch(e){ throw new Error('Não foi possível reproduzir o vídeo: '+e.message); }
+      if(r){ if(r.state==='inactive') r.start(500); else r.resume(); }
+      const t0=v.currentTime, src=ac.createBufferSource(); src.buffer=out; src.connect(dest||ac.destination);
+      src.start(0, Math.min(out.duration-0.01, offs[i]+Math.max(0,t0-k.a)), Math.max(0.01,k.b-t0));
+      await new Promise(res=>{ const step=()=>{ const t=v.currentTime; vedDraw(x,canvas.width,canvas.height,v,recd,E,t,i); E.curT=t;
+        onProg?.((offs[i]+t-k.a)/total); if(!record) vedTimeline(); if(E.abort||v.ended||t>=k.b-0.015) res(); else requestAnimationFrame(step); }; step(); });
+      if(r && i<ks.length-1) r.pause();
+      try{ src.stop(); }catch{} v.pause();
+    }
+    if(r && r.state!=='inactive'){ if(r.state==='paused') r.resume(); await new Promise(q=>setTimeout(q,250)); r.stop(); await stopped; }
+  } finally { E.running=false; v.pause(); }
+  if(!r || E.abort) return null;
+  return {blob:new Blob(chunks,{type:r.mimeType||mime||'video/mp4'}), ks, offs};
+}
+
+/* ---- UI ---- */
+const vedSt = t => $('#vedStatus').textContent=t;
+function vedTimeline(){
+  const {recd,E}=VED; if(!E) return; const cv=$('#vedTl'), dpr=devicePixelRatio||1, w=cv.clientWidth*dpr, h=cv.clientHeight*dpr;
+  if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; }
+  const x=cv.getContext('2d'), A=E._A, dur=A?.dur||E._dur||1, X=t=>t/dur*w;
+  x.clearRect(0,0,w,h);
+  if(A){ const top=A.loud+6, span=Math.max(10,top-A.floor+10); x.fillStyle='#3ddc8488';
+    for(let px=0;px<w;px++){ const i0=Math.floor(px/w*A.env.length), i1=Math.max(i0+1,Math.floor((px+1)/w*A.env.length)); let m=-120; for(let i=i0;i<i1;i++) m=Math.max(m,A.env[i]);
+      const hh=clamp((m-(A.floor-10))/span,0,1)*h*0.8; x.fillRect(px,(h-hh)/2,1,hh); } }
+  if(E.cut) for(const r of vedRegions(E)){ const kept=E.restored?.[vedRid(r)];
+    if(kept){ x.setLineDash([4*dpr,3*dpr]); x.strokeStyle='#ffe14d'; x.lineWidth=dpr; x.strokeRect(X(r.a),1,X(r.b)-X(r.a),h-2); x.setLineDash([]); }
+    else { x.fillStyle='#ff2d2d66'; x.fillRect(X(r.a),0,X(r.b)-X(r.a),h); } }
+  x.fillStyle='#4da3ff'; for(const c of E._chunks||[]) x.fillRect(X(c.a),h-5*dpr,Math.max(1,X(c.b)-X(c.a)-dpr),4*dpr);
+  for(const z of E._zev||[]){ const zx=X(z.t); x.fillStyle=z.man?'#ffe14d':'#ff9f1a'; x.beginPath(); x.moveTo(zx,2*dpr); x.lineTo(zx+5*dpr,8*dpr); x.lineTo(zx,14*dpr); x.lineTo(zx-5*dpr,8*dpr); x.fill(); }
+  x.fillStyle='#fff'; x.fillRect(X(E.curT||0)-dpr,0,2*dpr,h);
+}
+function vedInfo(){
+  const {E}=VED, ks=vedKeeps(E), tot=vedOffsets(ks).total, dur=E._A?.dur||E._dur||0;
+  $('#vedInfo').textContent=`Original ${fmtT(dur)} → editado ${fmtT(tot)} · ${Math.max(0,ks.length-1)} corte(s) · ${fmtT(Math.max(0,dur-tot))} de silêncio removido`;
+}
+async function vedStill(t){
+  const {recd,E}=VED; if(!E || E.running) return;
+  const v=await vedVideo(recd,E), cv=$('#vedCv'), [W,H]=vedSize(E,true); if(cv.width!==W||cv.height!==H){ cv.width=W; cv.height=H; }
+  vedPrep(recd,E); const ks=vedKeeps(E); t=clamp(t??E.curT??0,0,(E._A?.dur||v.duration||1)-0.05);
+  let i=ks.findIndex(k=>t>=k.a&&t<=k.b); if(i<0){ i=ks.findIndex(k=>k.a>t); if(i<0) i=ks.length-1; t=ks[i].a; }
+  await vedSeek(v,t); E.curT=t; const x=cv.getContext('2d'); x.imageSmoothingQuality='high'; vedDraw(x,W,H,v,recd,E,t,i); vedTimeline();
+}
+function vedSubList(){
+  const {recd,E}=VED, box=$('#vedSubList'), lang=vedLang(recd,E);
+  if(E.subLang==='none'){ box.innerHTML=''; return; }
+  if(!recd.segments.some(s=>s.text?.trim())){ box.innerHTML='<p class="note">Ainda não há texto. Toque em “Gerar legendas da fala”.</p>'; return; }
+  box.innerHTML=recd.segments.map((s,i)=>`<div><span>${fmtT(s.start)}</span><textarea data-vi="${i}" placeholder="${langName(lang)}">${esc(txt(recd,s,lang))}</textarea></div>`).join('');
+  box.querySelectorAll('textarea').forEach(t=>t.oninput=()=>{ const s=recd.segments[+t.dataset.vi]; if(lang===recd.srcLang) s.text=t.value; else { s.trs??={}; s.trs[lang]=t.value; } vedPrep(recd,E); });
+  box.querySelectorAll('textarea').forEach(t=>t.onfocus=()=>vedStill(recd.segments[+t.dataset.vi].start+0.05));
+}
+function vedFill(){
+  const {recd,E}=VED;
+  $('#vedSubLang').innerHTML=opts([['none','Sem legendas'],['src',`Original (${langName(recd.srcLang)})`],...LANGS.filter(l=>l[0]!==recd.srcLang)], E.subLang);
+  const set=(id,val)=>{ const el=$('#'+id); if(el.type==='checkbox') el.checked=!!val; else el.value=String(val); };
+  set('vedCut',E.cut); set('vedSens',E.sens); set('vedMin',E.minSil); set('vedPad',E.pad); set('vedSubStyle',E.subStyle); set('vedSubPos',E.subPos);
+  set('vedMusic',E.music); set('vedMVol',E.musicVol); set('vedVVol',E.voiceVol); set('vedDuck',E.duck); set('vedUseDub',E.useDub);
+  set('vedZoom',E.zoom); set('vedZInt',E.zoomInt); set('vedZoomHL',E.zoomHL); set('vedOrient',E.orient); set('vedRes',E.res);
+  const dubOK=hasAudio(recd); $('#vedDubRow').classList.toggle('hidden',!dubOK); $('#vedDubLang').textContent=dubOK?langName(recd.dubLang):'';
+  vedLabels(); vedSubList(); vedInfo();
+}
+function vedLabels(){ const {E}=VED;
+  $('#vedSensV').textContent=E.sens+'%'; $('#vedMinV').textContent=(E.minSil/100).toFixed(2)+' s'; $('#vedPadV').textContent=(E.pad/100).toFixed(2)+' s';
+  $('#vedMVolV').textContent=E.musicVol+'%'; $('#vedVVolV').textContent=E.voiceVol+'%'; $('#vedZIntV').textContent='+'+E.zoomInt+'%'; }
+async function openVideoEditor(recd){
+  const def={...VED_DEF, ...store.get('vedDef',{})};
+  const E=recd.ed || (recd.ed={...def, orient:recd.files[0].label==='9:16'?'v':'h', manual:[], restored:{}, curT:0});
+  VED.recd=recd; VED.E=E;
+  vedFill(); $('#vedModal').classList.remove('hidden');
+  if(!E._A){
+    vedSt('A analisar o áudio…');
+    try{ const f=recd.files[0]; if(!f.audioBuf) f.audioBuf=await AC().decodeAudioData(await f.blob.arrayBuffer()); E._A=vedAnalyze(f.audioBuf); vedSt(''); }
+    catch(e){ E._A=null; vedSt('⚠ Não foi possível ler o áudio deste vídeo ('+(e.message||e)+'). O corte de silêncios fica desligado.'); }
+  }
+  try{ const v=await vedVideo(recd,E); E._dur=E._A?.dur||v.duration||recd.duration; }catch(e){ vedSt('⚠ '+e.message); }
+  vedInfo(); await vedStill(E.curT||0);
+}
+function vedChanged(resetCuts){
+  const {E}=VED; if(!E) return;
+  if(resetCuts) E.restored={};
+  const d={}; for(const k of VED_KEEP) d[k]=E[k]; store.set('vedDef',d);
+  vedLabels(); vedInfo(); clearTimeout(vedChanged.t); vedChanged.t=setTimeout(()=>vedStill(),120);
+}
+function vedBind(){
+  const E=()=>VED.E, num=(id,key,reset)=>{ $('#'+id).oninput=e=>{ E()[key]=+e.target.value; vedChanged(reset); }; };
+  const chk=(id,key,reset)=>{ $('#'+id).onchange=e=>{ E()[key]=e.target.checked; vedChanged(reset); }; };
+  const sel=(id,key,fn)=>{ $('#'+id).onchange=e=>{ E()[key]=e.target.value; fn?.(); vedChanged(false); }; };
+  num('vedSens','sens',true); num('vedMin','minSil',true); num('vedPad','pad',true); chk('vedCut','cut',false);
+  num('vedMVol','musicVol'); num('vedVVol','voiceVol'); chk('vedDuck','duck'); chk('vedUseDub','useDub'); num('vedZInt','zoomInt'); chk('vedZoomHL','zoomHL');
+  sel('vedSubLang','subLang',vedSubList); sel('vedSubStyle','subStyle'); sel('vedSubPos','subPos'); sel('vedZoom','zoom'); sel('vedRes','res');
+  sel('vedOrient','orient',()=>{ VED.v?.remove(); VED.v=null; });
+  sel('vedMusic','music',()=>{ if(E().music==='file' && !E()._musicBuf) $('#vedMusicFile').click(); });
+  $('#vedSeed').onclick=()=>{ const e=E(); if(e.music==='none'||e.music==='file'){ e.music='calm'; $('#vedMusic').value='calm'; } e.seed=(e.seed||1)+1; vedChanged(false); toast('Nova variação: toque em ▶ para ouvir.'); };
+  $('#vedMusicFile').onchange=async ev=>{ const f=ev.target.files[0]; if(!f) return; const e=E();
+    try{ vedSt('A ler a música…'); e._musicBuf=await AC().decodeAudioData(await f.arrayBuffer()); e._musicName=f.name; e.music='file'; $('#vedMusic').value='file'; vedSt('Música: '+f.name); vedChanged(false); }
+    catch(err){ vedSt('⚠ Não foi possível ler esta música: '+(err.message||err)); } ev.target.value=''; };
+  $('#vedZoomAdd').onclick=()=>{ const e=E(); (e.manual??=[]).push({t:e.curT||0, d:2}); vedChanged(false); toast('Zoom adicionado em '+fmtT(e.curT||0)); };
+  $('#vedZoomClr').onclick=()=>{ E().manual=[]; vedChanged(false); };
+  $('#vedTl').onclick=ev=>{
+    const e=E(); if(!e || e.running) return; const cv=$('#vedTl'), rect=cv.getBoundingClientRect(), dur=e._A?.dur||e._dur||1, t=(ev.clientX-rect.left)/rect.width*dur, mode=$('#vedTap').value;
+    if(mode==='cut'){ const r=vedRegions(e).find(r=>t>=r.a-0.1&&t<=r.b+0.1); if(!r){ toast('Toque num trecho de silêncio (vermelho ou amarelo).'); return; }
+      e.restored??={}; const id=vedRid(r); if(e.restored[id]) delete e.restored[id]; else e.restored[id]=true; vedChanged(false); return; }
+    if(mode==='zoom'){ e.manual??=[]; const j=e.manual.findIndex(m=>Math.abs(m.t-t)<dur*0.02+0.3); if(j>=0) e.manual.splice(j,1); else e.manual.push({t,d:2}); vedChanged(false); return; }
+    vedStill(t);
+  };
+  $('#vedPlay').onclick=async()=>{ const {recd}=VED, e=E(); if(e.running) return; unlockAudio();
+    const cv=$('#vedCv'), [W,H]=vedSize(e,true); cv.width=W; cv.height=H;
+    try{ await vedRun(recd,e,{canvas:cv, record:false, st:vedSt}); vedSt(''); }catch(err){ console.error(err); vedSt('⚠ '+(err.message||err)); } };
+  $('#vedStop').onclick=()=>{ const e=E(); if(e) e.abort=true; };
+  $('#vedClose').onclick=()=>{ const e=E(); if(e) e.abort=true; $('#vedModal').classList.add('hidden'); };
+  $('#vedGenSubs').onclick=async()=>{ const {recd}=VED, e=E(); const b=$('#vedGenSubs'); b.disabled=true;
+    try{
+      if(!recd.segments.some(s=>s.text?.trim())){ await transcribe(recd,vedSt); if(isIOS && asrPipe){ try{ await asrPipe.dispose?.(); }catch{} asrPipe=null; } }
+      if(!recd.segments.some(s=>s.text?.trim())) throw new Error('Nenhuma fala encontrada no vídeo.');
+      if(e.subLang==='none'){ e.subLang='src'; $('#vedSubLang').value='src'; }
+      const lang=vedLang(recd,e);
+      if(lang!==recd.srcLang){ let n=0; for(const s of recd.segments){ n++; s.trs??={}; if(!s.text?.trim()||s.trs[lang]) continue; vedSt(`A traduzir para ${langName(lang)} ${n}/${recd.segments.length}…`); s.trs[lang]=await translateOne(s.text,recd.srcLang,lang,vedSt); } }
+      vedSt('Legendas prontas ✔ Pode corrigir o texto nas caixas abaixo.'); vedSubList(); vedChanged(false); renderRecordings();
+    }catch(err){ console.error(err); vedSt('⚠ '+(err.message||err)); logDub('Legendas do editor: '+(err.message||err)); }
+    b.disabled=false; };
+  $('#vedExport').onclick=async()=>{ const {recd}=VED, e=E(); if(e.running) return; unlockAudio();
+    const [W,H]=vedSize(e,false), c=document.createElement('canvas'); c.width=W; c.height=H;
+    $('#vedExport').disabled=true;
+    try{
+      const res=await vedRun(recd,e,{canvas:c, record:true, st:vedSt, onProg:p=>vedSt(`A exportar ${W}×${H}… ${Math.min(100,p*100).toFixed(0)}%`)});
+      if(!res){ vedSt('Exportação cancelada.'); return; }
+      const {blob,ks,offs}=res, label=e.orient==='v'?'9:16':'16:9', name=recd.name+' (editado)';
+      const map=t=>vedSrcToOut(t,ks,offs);
+      const segs=recd.segments.filter(s=>ks.some(k=>s.end>k.a&&s.start<k.b)).map(s=>({start:map(s.start)??0, end:map(s.end)??offs.total, text:s.text, trs:s.trs?{...s.trs}:undefined, tr:''}));
+      const lips=recd.lipTimeline.filter(p=>ks.some(k=>p.t>=k.a&&p.t<=k.b)).map(p=>({...p, t:map(p.t)}));
+      const nr={id:Date.now(), name, duration:offs.total, files:[{label, blob, url:URL.createObjectURL(blob)}], lipTimeline:lips, segments:segs, srcLang:recd.srcLang};
+      if(e.subLang!=='none') nr.subLang=NONE;     // subtitles are already burned in
+      S.recordings.unshift(nr); renderRecordings();
+      vedSt('✔ Vídeo editado pronto ('+W+'×'+H+').');
+      offerSave([{label:'editado', blob, name:`${safe(name)}_${W}x${H}.${ext(blob)}`}]);
+    }catch(err){ console.error(err); vedSt('⚠ '+(err.message||err)); logDub('Editor: '+(err.message||err)); }
+    finally{ $('#vedExport').disabled=false; }
+  };
+}
+vedBind();
 
 /* ===================== Boot ===================== */
 setCanvasRes(store.get('res',1080)); setSpeed(S.speed); renderScript(); updateUI(); requestAnimationFrame(loop);
