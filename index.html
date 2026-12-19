@@ -195,6 +195,11 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
     <div><label class="f">Resolução real da câmera</label><div class="note" id="camRes" style="padding-top:10px">–</div></div>
   </div>
   <label class="check"><input type="checkbox" id="mirrorChk" checked> Espelhar pré-visualização</label>
+  <label class="check"><input type="checkbox" id="autoFrame" checked> Enquadramento automático (segue o rosto em 9:16 e 16:9)</label>
+  <div class="grid2">
+    <div><label class="f">Espaço acima da cabeça</label><input type="range" id="headroom" min="26" max="48" value="36"></div>
+    <div><label class="f">Tamanho do rosto no vídeo</label><input type="range" id="faceSize" min="70" max="140" value="100"></div>
+  </div>
   <p class="note">Para o vertical sair em HD de verdade, segure o celular em pé. Assim a câmera já entrega a imagem vertical, sem precisar cortar.</p>
   <h3>Teleprompter</h3>
   <div class="grid2">
@@ -311,6 +316,25 @@ async function startCamera(deviceId){
 }
 function setCanvasRes(res){ const long=Math.round(res*16/9); cV.width=res; cV.height=long; cH.width=long; cH.height=res; store.set('res',res); }
 function bitrateFor(w,h){ return Math.round(w*h*30*0.2); } // ~12 Mbps @1080p, ~50 Mbps @4K
+/* ---------- Auto framing: each format follows the face ---------- */
+const FRAME={face:null, t:0}, crops={};
+function targetCrop(W,H,vw,vh,key){
+  const ar=W/H; let maxW=vw, maxH=vw/ar; if(maxH>vh){ maxH=vh; maxW=vh*ar; }
+  const f = $('#autoFrame').checked && FRAME.face && performance.now()-FRAME.t<1500 ? FRAME.face : null;
+  if(!f) return {x:(vw-maxW)/2, y:(vh-maxH)/2, w:maxW, h:maxH};
+  const frac = (ar<1 ? 0.30 : 0.46) * (+$('#faceSize').value/100);   // share of the frame height taken by the face
+  const ch = clamp(f.fh*vh/frac, maxH/1.6, maxH), cw = ch*ar;         // up to 1.6x zoom, never beyond the image
+  const eye = +$('#headroom').value/100;                                // where the eyes sit from the top
+  return { x:clamp(f.cx*vw-cw/2, 0, vw-cw), y:clamp(f.ey*vh-ch*eye, 0, vh-ch), w:cw, h:ch };
+}
+function drawFramed(ctx, W, H, key, dt){
+  const vw=camVideo.videoWidth, vh=camVideo.videoHeight; if(!vw) return;
+  const t=targetCrop(W,H,vw,vh,key); let c=crops[key];
+  if(!c || c.vw!==vw || c.vh!==vh){ c=crops[key]={...t, vw, vh}; }
+  else { const k=Math.min(1, dt*2.5);                    // smooth, no jitter
+    for(const p of ['x','y','w','h']) if(Math.abs(t[p]-c[p])>vw*0.004) c[p]+= (t[p]-c[p])*k; }
+  ctx.drawImage(camVideo, c.x, c.y, c.w, c.h, 0, 0, W, H);
+}
 function drawCover(ctx, W, H){
   const vw=camVideo.videoWidth, vh=camVideo.videoHeight; if(!vw) return;
   const s=Math.max(W/vw,H/vh), dw=vw*s, dh=vh*s;
@@ -437,6 +461,7 @@ function processLips(video, tMs){
   let res; try{ res = faceLM.detectForVideo(video, tMs); }catch{ return null; }
   const lm=res.faceLandmarks?.[0];
   if(!lm){ LIP.viseme='?'; return null; }
+  if(video===camVideo) { FRAME.face={ cx:lm[1].x, ey:(lm[33].y+lm[263].y)/2, fh:Math.max(0.05, lm[152].y-lm[10].y) }; FRAME.t=performance.now(); }
   const open = d2(lm[13],lm[14]) / Math.max(1e-6,d2(lm[61],lm[291]));
   const width = d2(lm[61],lm[291]) / Math.max(1e-6,d2(lm[234],lm[454]));
   LIP.hist.push(open); if(LIP.hist.length>12) LIP.hist.shift();
@@ -530,10 +555,10 @@ function loop(now){
   const dt=(now-last)/1000; last=now;
   // camera -> canvases
   if(camVideo.readyState>=2){
-    drawCover(xV,cV.width,cV.height); drawCover(xH,cH.width,cH.height);
+    drawFramed(xV,cV.width,cV.height,'v',dt); drawFramed(xH,cH.width,cH.height,'h',dt);
   }
   // lips (every other frame)
-  const wantLips = S.lip || S.recording || !$('#lipHud').classList.contains('hidden');
+  const wantLips = S.lip || S.recording || $('#autoFrame').checked || !$('#lipHud').classList.contains('hidden');
   if(faceLM && wantLips && camVideo.readyState>=2 && (lipFrame++%2===0)){
     const r=processLips(camVideo, now);
     if(r && S.recording && !S.recPaused) lipTimeline.push({t:recTime(), open:r.open, act:r.act, active:r.active, vis:r.vis});
@@ -650,6 +675,9 @@ $('#lipHudChk').onchange=e=>{ $('#lipHud').classList.toggle('hidden',!e.target.c
 $('#srcLang').innerHTML=LANGS.map(([c,n])=>`<option value="${c}">${n}</option>`).join('');
 $('#srcLang').value=S.srcLang;
 $('#srcLang').onchange=e=>{ S.srcLang=e.target.value; store.set('srcLang',S.srcLang); if(rec){ stopRecognition(); if(S.voice) startRecognition(); } };
+['autoFrame','headroom','faceSize'].forEach(id=>{ const el=$('#'+id), v=store.get(id,null);
+  if(v!==null){ if(el.type==='checkbox') el.checked=v; else el.value=v; }
+  el.addEventListener('input',()=>{ store.set(id, el.type==='checkbox'?el.checked:+el.value); if(id==='autoFrame'&&el.checked) loadLips().catch(()=>{}); }); });
 $('#elKey').value=store.get('elKey','');
 $('#elKey').onchange=e=>{ store.set('elKey',e.target.value.trim()); };
 $('#elTest').onclick=async()=>{ store.set('elKey',$('#elKey').value.trim()); $('#elStatus').textContent='Verificando…';
@@ -667,7 +695,8 @@ $('#startBtn').onclick=async()=>{
   try{
     await startCamera();
     $('#start').classList.add('hidden');
-    if($('#lipHudChk').checked){ $('#lipHud').classList.remove('hidden'); loadLips().catch(()=>{}); }
+    if($('#lipHudChk').checked){ $('#lipHud').classList.remove('hidden'); }
+    if($('#lipHudChk').checked || $('#autoFrame').checked) loadLips().catch(()=>{});
   }catch(e){ toast('Não foi possível acessar câmera/microfone: '+e.message, 6000); }
 };
 $('#importBtnStart').onclick=()=>{ $('#start').classList.add('hidden'); $('#dubModal').classList.remove('hidden'); };
