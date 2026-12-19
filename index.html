@@ -1082,7 +1082,10 @@ function toFile(it){ return new File([it.blob], it.name, {type:(it.blob.type||'v
 const isNative = !!window.Capacitor?.isNativePlatform?.();
 const blobToB64 = b => new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]||''); r.onerror=()=>rej(r.error); r.readAsDataURL(b); });
 async function nativeSave(it){
-  const FS=Capacitor.registerPlugin('Filesystem'), Media=Capacitor.registerPlugin('Media');
+  // Without a bundler there is no registerPlugin: call the native bridge directly
+  const call=(plugin,method)=>(opts)=>window.Capacitor.nativePromise(plugin,method,opts);
+  const FS={writeFile:call('Filesystem','writeFile'), appendFile:call('Filesystem','appendFile'), getUri:call('Filesystem','getUri'), deleteFile:call('Filesystem','deleteFile')};
+  const Media={saveVideo:call('Media','saveVideo')};
   const path=`pd_${Date.now()}_${it.name}`, CH=3*1024*1024;
   for(let off=0; off<it.blob.size; off+=CH){
     const data=await blobToB64(it.blob.slice(off,off+CH));
