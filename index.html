@@ -293,16 +293,10 @@ label.f{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
   </div>
   <div class="vedsubs" id="vedSubList"></div>
 
-  <h3>🎵 Trilha sonora sem direitos autorais</h3>
-  <div class="grid2">
-    <div><label class="f">Música</label><select id="vedMusic"><option value="none">Sem música</option><option value="calm">Calma (piano e pads)</option><option value="corporate">Corporativa (leve e positiva)</option><option value="upbeat">Animada (batida pop)</option><option value="cinematic">Cinematográfica (épica)</option><option value="file">Importar um ficheiro meu…</option></select></div>
-    <div style="align-self:end;display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="vedSeed">🎲 Outra variação</button><label class="btn">📂 Importar música<input type="file" id="vedMusicFile" accept="audio/*,.mp3,.m4a,.wav,.aac" hidden></label></div>
-    <div><label class="f">Volume da música: <span id="vedMVolV"></span></label><input type="range" id="vedMVol" min="0" max="60" value="18"></div>
-    <div><label class="f">Volume da voz: <span id="vedVVolV"></span></label><input type="range" id="vedVVol" min="50" max="150" value="100"></div>
-  </div>
-  <label class="check"><input type="checkbox" id="vedDuck" checked> Baixar a música automaticamente quando você fala</label>
+  <h3>🔊 Som</h3>
+  <label class="check"><input type="checkbox" id="vedNorm" checked> Ajustar automaticamente o volume da voz (recomendado)</label>
+  <div class="grid2"><div><label class="f">Volume da voz: <span id="vedVVolV"></span></label><input type="range" id="vedVVol" min="50" max="200" value="100"></div></div>
   <label class="check hidden" id="vedDubRow"><input type="checkbox" id="vedUseDub"> Usar a voz dublada (<span id="vedDubLang"></span>) em vez da voz original</label>
-  <p class="note">As músicas Calma, Corporativa, Animada e Cinematográfica são compostas pelo próprio app no seu aparelho: são suas e não têm direitos autorais de terceiros. Cada “Outra variação” cria uma música nova. Também pode importar um MP3 seu, por exemplo da Biblioteca de Áudio do YouTube ou do Pixabay Music.</p>
 
   <h3>🔍 Zoom</h3>
   <div class="grid2">
@@ -1487,9 +1481,8 @@ function renderRecordings(){
 
 /* ===================== Video editor: silence cuts, subtitles, music, zoom ===================== */
 const VED={recd:null, E:null, v:null, vUrl:''};
-const VED_DEF={cut:true, sens:35, minSil:55, pad:12, subLang:'src', subStyle:'pop', subPos:'bottom', music:'calm', seed:1,
-  musicVol:18, voiceVol:100, duck:true, useDub:false, zoom:'smooth', zoomInt:14, zoomHL:true, res:'1080'};
-const VED_KEEP=['cut','sens','minSil','pad','subStyle','subPos','music','musicVol','voiceVol','duck','zoom','zoomInt','zoomHL','res'];
+const VED_DEF={cut:true, sens:35, minSil:55, pad:12, subLang:'src', subStyle:'pop', subPos:'bottom', voiceVol:100, norm:true, useDub:false, zoom:'smooth', zoomInt:14, zoomHL:true, res:'1080'};
+const VED_KEEP=['cut','sens','minSil','pad','subStyle','subPos','voiceVol','norm','zoom','zoomInt','zoomHL','res'];
 
 /* ---- audio analysis: loudness every 20 ms ---- */
 function vedAnalyze(buf){
@@ -1530,133 +1523,24 @@ function vedSrcToOut(t, ks, offs){
   return null;
 }
 
-/* ---- royalty-free music, composed on the device ---- */
-function rng(a){ return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
-async function genMusic(style, seed){
-  const R=rng(seed*9973+style.length*131);
-  const bpm={calm:72, corporate:100, upbeat:118, cinematic:76}[style]||90;
-  const beat=60/bpm, bar=beat*4, bars=16, L=bars*bar, tail=3, SR=44100;
-  const off=new OfflineAudioContext(2, Math.ceil((L+tail)*SR), SR);
-  const bus=off.createGain(); bus.gain.value=0.6; bus.connect(off.destination);
-  const rev=off.createConvolver(), ir=off.createBuffer(2, SR*2.6, SR);
-  for(let c=0;c<2;c++){ const d=ir.getChannelData(c); for(let i=0;i<d.length;i++) d[i]=(R()*2-1)*Math.pow(1-i/d.length,3); }
-  rev.buffer=ir; const wet=off.createGain(); wet.gain.value=style==='upbeat'?0.12:style==='corporate'?0.18:0.32;
-  bus.connect(rev); rev.connect(wet).connect(off.destination);
-  const noise=off.createBuffer(1,SR,SR); { const d=noise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=R()*2-1; }
-  const key=48+[0,2,5,7,-3,-5][Math.floor(R()*6)], minor=style==='cinematic';
-  const PROGS = minor ? [[[0,'m'],[8,'M'],[3,'M'],[10,'M']],[[0,'m'],[5,'m'],[8,'M'],[7,'M']],[[0,'m'],[10,'M'],[8,'M'],[7,'M']]]
-                      : [[[0,'M'],[7,'M'],[9,'m'],[5,'M']],[[9,'m'],[5,'M'],[0,'M'],[7,'M']],[[0,'M'],[9,'m'],[5,'M'],[7,'M']],[[5,'M'],[0,'M'],[7,'M'],[9,'m']]];
-  const prog=PROGS[Math.floor(R()*PROGS.length)];
-  const mf=m=>440*2**((m-69)/12);
-  const chord=(c,oct)=>[0,c[1]==='m'?3:4,7].map(iv=>key+c[0]+iv+oct);
-  const osc=(type,f,t,stop,det=0)=>{ const o=off.createOscillator(); o.type=type; o.frequency.value=f; o.detune.value=det; o.start(t); o.stop(stop); return o; };
-  const nsrc=(t,stop)=>{ const s=off.createBufferSource(); s.buffer=noise; s.start(t, R()*0.5); s.stop(stop); return s; };
-  const pad=(t,notes,d,v,cut=1000)=>{ const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=cut; const g=off.createGain();
-    g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+Math.min(0.9,d*0.4)); g.gain.setValueAtTime(v,t+d-0.05); g.gain.linearRampToValueAtTime(0,t+d+1);
-    lp.connect(g).connect(bus); for(const n of notes) for(const dt of [-9,9]) osc('sawtooth',mf(n),t,t+d+1.1,dt).connect(lp); };
-  const piano=(t,n,v)=>{ const g=off.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+0.006); g.gain.setTargetAtTime(0,t+0.01,0.4);
-    g.connect(bus); osc('triangle',mf(n),t,t+2.2).connect(g); const g2=off.createGain(); g2.gain.value=0.3; g2.connect(g); osc('sine',mf(n+12),t,t+2.2).connect(g2); };
-  const pluck=(t,n,v)=>{ const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.setValueAtTime(2800,t); lp.frequency.setTargetAtTime(450,t,0.07);
-    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.005,0.12); lp.connect(g).connect(bus); osc('square',mf(n),t,t+0.9).connect(lp); };
-  const bass=(t,n,d,v)=>{ const g=off.createGain(); g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(v,t+0.01); g.gain.setValueAtTime(v,t+Math.max(0.02,d-0.06)); g.gain.linearRampToValueAtTime(0,t+d);
-    const lp=off.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=500; lp.connect(g).connect(bus); osc('sine',mf(n),t,t+d+0.05).connect(lp); osc('triangle',mf(n),t,t+d+0.05).connect(lp); };
-  const kick=(t,v)=>{ const o=osc('sine',140,t,t+0.5), g=off.createGain(); o.frequency.setValueAtTime(140,t); o.frequency.exponentialRampToValueAtTime(42,t+0.12);
-    g.gain.setValueAtTime(v,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.42); o.connect(g).connect(bus); };
-  const clap=(t,v)=>{ const s=nsrc(t,t+0.35), f=off.createBiquadFilter(); f.type='bandpass'; f.frequency.value=1600; f.Q.value=0.8;
-    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.004,0.055); s.connect(f).connect(g).connect(bus); };
-  const hat=(t,v,open)=>{ const s=nsrc(t,t+0.45), f=off.createBiquadFilter(); f.type='highpass'; f.frequency.value=7200;
-    const g=off.createGain(); g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.002,open?0.08:0.016); s.connect(f).connect(g).connect(bus); };
-  const boom=(t,v)=>{ const o=osc('sine',75,t,t+3), g=off.createGain(); o.frequency.setValueAtTime(75,t); o.frequency.exponentialRampToValueAtTime(34,t+1.2);
-    g.gain.setValueAtTime(v,t); g.gain.setTargetAtTime(0,t+0.01,0.5); o.connect(g).connect(bus);
-    const s=nsrc(t,t+1.5), f=off.createBiquadFilter(); f.type='lowpass'; f.frequency.value=220; const g2=off.createGain(); g2.gain.setValueAtTime(v*0.6,t); g2.gain.setTargetAtTime(0,t+0.01,0.25); s.connect(f).connect(g2).connect(bus); };
-  const arp=[[0,1,2,3,2,1,2,1],[0,2,1,2,3,2,1,2],[0,1,2,1,3,1,2,1]][Math.floor(R()*3)];
-  for(let b=0;b<bars;b++){
-    const c=prog[b%4], t0=b*bar, late=b>=8, root=key+c[0];
-    if(style==='calm'){
-      pad(t0, chord(c,12), bar, 0.016);
-      bass(t0, root-12, bar*0.95, 0.16);
-      const tones=[...chord(c,24), root+36];
-      arp.forEach((ix,i)=>{ if(!late && R()<0.15) return; piano(t0+i*beat/2, tones[ix], 0.07+R()*0.04); });
-      if(late && b%2===0) piano(t0, root+36+[0,4,7][Math.floor(R()*3)], 0.06);
-    } else if(style==='corporate'){
-      pad(t0, chord(c,12), bar, 0.008, 1400);
-      const tones=chord(c,24);
-      arp.forEach((ix,i)=>pluck(t0+i*beat/2, tones[ix%3]+(ix===3?12:0), i%2?0.085:0.06));
-      for(let k=0;k<4;k++){
-        if(b>=2 && (k===0||k===2)) kick(t0+k*beat, 0.75);
-        if(b>=2 && (k===1||k===3)) clap(t0+k*beat, 0.22);
-        bass(t0+k*beat, root-12, beat*0.45, 0.14); bass(t0+(k+0.5)*beat, root-12, beat*0.4, 0.1);
-      }
-      if(late) kick(t0+2.5*beat,0.5);
-      for(let k=0;k<16;k++) hat(t0+k*beat/4, k%2?0.018:0.032, false);
-    } else if(style==='upbeat'){
-      pad(t0, chord(c,12), bar, 0.008, 1800);
-      for(let k=0;k<4;k++){
-        kick(t0+k*beat, 0.9);
-        if(k===1||k===3) clap(t0+k*beat, 0.3);
-        hat(t0+(k+0.5)*beat, 0.05, true);
-        bass(t0+(k+0.5)*beat, root-12+(k%2?12:0), beat*0.4, 0.16);
-      }
-      for(let k=0;k<16;k++) if(k%2) hat(t0+k*beat/4, 0.016, false);
-      for(const st of [1.5,3.5]) chord(c,24).forEach(n=>pluck(t0+st*beat, n, 0.045));
-      if(late) arp.forEach((ix,i)=>{ if(i%2===0) piano(t0+i*beat/2, chord(c,36)[ix%3], 0.05); });
-    } else { // cinematic
-      pad(t0, [...chord(c,0), root-12], bar, 0.02, 700);
-      bass(t0, root-24, bar*0.98, 0.14);
-      if(b%2===0) boom(t0, 0.55);
-      if(b>=4) for(let i=0;i<8;i++) pluck(t0+i*beat/2, root+24+(i%2?7:0)+(i===6?12:0), 0.04);
-      if(late) for(const k of [0,2]) piano(t0+k*beat, chord(c,36)[Math.floor(R()*3)], 0.06);
-    }
-  }
-  const out=await off.startRendering();
-  const N=Math.floor(L*SR), T=out.length-N, res=new AudioBuffer({numberOfChannels:2, length:N, sampleRate:SR});
-  let peak=1e-6; for(let c=0;c<2;c++){ const d=out.getChannelData(c); for(let i=0;i<T;i++) d[i]+=d[N+i]; for(let i=0;i<N;i++) peak=Math.max(peak,Math.abs(d[i])); }
-  for(let c=0;c<2;c++){ const d=out.getChannelData(c).subarray(0,N); const g=0.9/peak; const o=new Float32Array(N); for(let i=0;i<N;i++) o[i]=d[i]*g; res.copyToChannel(o,c); }
-  return res;
-}
-async function vedMusicBuf(E, st){
-  if(E.music==='none') return null;
-  if(E.music==='file') return E._musicBuf||null;
-  const k=E.music+':'+E.seed;
-  if(E._mbKey!==k){ st?.('Compondo a música…'); E._mb=await genMusic(E.music,E.seed); E._mbKey=k; }
-  return E._mb;
-}
-
-/* ---- final soundtrack: voice (cut) + optional dub + music with ducking ---- */
-function vedSpeech(E, ks, offs, recd, dubOn){
-  const act=[];                              // [outStart,outEnd] where someone speaks
-  if(dubOn){ for(const s of recd.segments) if(s.buf){ const o=vedSrcToOut(s.start,ks,offs); if(o!=null) act.push([o,o+s.buf.duration]); } return act; }
-  const A=E._A; if(!A) return act;
-  const thr=A.floor+(A.loud-A.floor)*0.45;
-  ks.forEach((k,i)=>{ let on=-1; const i0=Math.floor(k.a/A.hop), i1=Math.min(A.env.length,Math.ceil(k.b/A.hop));
-    for(let j=i0;j<=i1;j++){ const sp=j<i1 && A.env[j]>thr, t=offs[i]+Math.max(0,j*A.hop-k.a);
-      if(sp && on<0) on=t; if(!sp && on>=0){ act.push([on,t+0.25]); on=-1; } } });
-  return act.reduce((m,x)=>{ const l=m[m.length-1]; if(l && x[0]<=l[1]+0.3) l[1]=Math.max(l[1],x[1]); else m.push([...x]); return m; },[]);
-}
+/* ---- final soundtrack: voice (cut) or dub, loud and clear ---- */
 async function vedAudio(recd, E, st){
   const ks=vedKeeps(E), offs=vedOffsets(ks), total=Math.max(0.1,offs.total);
   const dubOn = E.useDub && hasAudio(recd);
-  const key=JSON.stringify([ks,E.music,E.seed,E.musicVol,E.duck,E.voiceVol,dubOn,E._musicName||'',recd.origVol]);
+  const key=JSON.stringify([ks,E.voiceVol,E.norm,dubOn,recd.origVol]);
   if(E._out && E._outKey===key) return E._out;
-  const mb=await vedMusicBuf(E,st);
-  st?.('Misturando o som…');
+  st?.('A preparar o som…');
+  // the mic records without automatic gain (natural voice), so bring speech up to a clear level
+  const A=E._A, normDb = (E.norm!==false && A) ? clamp(-16-A.loud, 0, 24) : 0;
+  E._normDb=normDb;
   const SR=48000, off=new OfflineAudioContext(2, Math.ceil(total*SR)+1, SR);
   const comp=off.createDynamicsCompressor(); comp.threshold.value=-3; comp.knee.value=3; comp.ratio.value=12; comp.attack.value=0.002; comp.release.value=0.15; comp.connect(off.destination);
-  const voice=off.createGain(); voice.gain.value=E.voiceVol/100*(dubOn?(recd.origVol??8)/100:1); voice.connect(comp);
+  const voice=off.createGain(); voice.gain.value=E.voiceVol/100*10**(normDb/20)*(dubOn?(recd.origVol??8)/100:1); voice.connect(comp);
   if(E._A?.buf) ks.forEach((k,i)=>{ const s=off.createBufferSource(); s.buffer=E._A.buf; const g=off.createGain(), o=offs[i], Ln=k.b-k.a, F=Math.min(0.012,Ln/4);
     g.gain.setValueAtTime(0,o); g.gain.linearRampToValueAtTime(1,o+F); g.gain.setValueAtTime(1,o+Ln-F); g.gain.linearRampToValueAtTime(0,o+Ln);
     s.connect(g).connect(voice); s.start(o,k.a,Ln); });
   if(dubOn){ const dg=off.createGain(); dg.gain.value=E.voiceVol/100; dg.connect(comp);
     for(const s of recd.segments) if(s.buf){ const o=vedSrcToOut(s.start,ks,offs); if(o==null||o>=total) continue; const b=off.createBufferSource(); b.buffer=s.buf; b.connect(dg); b.start(o); } }
-  if(mb && E.musicVol>0){
-    const src=off.createBufferSource(); src.buffer=mb; src.loop=true;
-    const g=off.createGain(), fade=off.createGain(), base=E.musicVol/100, low=base*0.35;
-    g.gain.setValueAtTime(base,0);
-    if(E.duck) for(const [a,b] of vedSpeech(E,ks,offs,recd,dubOn)){ g.gain.setTargetAtTime(low,Math.max(0,a-0.12),0.07); g.gain.setTargetAtTime(base,b,0.35); }
-    const fi=Math.min(1.2,total/4), fo=Math.min(2.5,total/3);
-    fade.gain.setValueAtTime(0,0); fade.gain.linearRampToValueAtTime(1,fi); fade.gain.setValueAtTime(1,Math.max(fi,total-fo)); fade.gain.linearRampToValueAtTime(0,total);
-    src.connect(g).connect(fade).connect(comp); src.start(0);
-  }
   E._out=await off.startRendering(); E._outKey=key;
   return E._out;
 }
@@ -1773,6 +1657,11 @@ async function vedRun(recd, E, {canvas, record, onProg, st}){
   return {blob:new Blob(chunks,{type:r.mimeType||mime||'video/mp4'}), ks, offs};
 }
 
+/* level check of the exported file: catches a silent export right away */
+async function vedPeak(blob){
+  try{ const b=await AC().decodeAudioData(await blob.arrayBuffer()); let p=0; for(let c=0;c<b.numberOfChannels;c++){ const d=b.getChannelData(c); for(let i=0;i<d.length;i+=7) p=Math.max(p,Math.abs(d[i])); } return p; }
+  catch(e){ console.warn('peak',e); return null; }
+}
 /* ---- UI ---- */
 const vedSt = t => $('#vedStatus').textContent=t;
 function vedTimeline(){
@@ -1814,14 +1703,14 @@ function vedFill(){
   $('#vedSubLang').innerHTML=opts([['none','Sem legendas'],['src',`Original (${langName(recd.srcLang)})`],...LANGS.filter(l=>l[0]!==recd.srcLang)], E.subLang);
   const set=(id,val)=>{ const el=$('#'+id); if(el.type==='checkbox') el.checked=!!val; else el.value=String(val); };
   set('vedCut',E.cut); set('vedSens',E.sens); set('vedMin',E.minSil); set('vedPad',E.pad); set('vedSubStyle',E.subStyle); set('vedSubPos',E.subPos);
-  set('vedMusic',E.music); set('vedMVol',E.musicVol); set('vedVVol',E.voiceVol); set('vedDuck',E.duck); set('vedUseDub',E.useDub);
+  set('vedVVol',E.voiceVol); set('vedNorm',E.norm!==false); set('vedUseDub',E.useDub);
   set('vedZoom',E.zoom); set('vedZInt',E.zoomInt); set('vedZoomHL',E.zoomHL); set('vedOrient',E.orient); set('vedRes',E.res);
   const dubOK=hasAudio(recd); $('#vedDubRow').classList.toggle('hidden',!dubOK); $('#vedDubLang').textContent=dubOK?langName(recd.dubLang):'';
   vedLabels(); vedSubList(); vedInfo();
 }
 function vedLabels(){ const {E}=VED;
   $('#vedSensV').textContent=E.sens+'%'; $('#vedMinV').textContent=(E.minSil/100).toFixed(2)+' s'; $('#vedPadV').textContent=(E.pad/100).toFixed(2)+' s';
-  $('#vedMVolV').textContent=E.musicVol+'%'; $('#vedVVolV').textContent=E.voiceVol+'%'; $('#vedZIntV').textContent='+'+E.zoomInt+'%'; }
+  $('#vedVVolV').textContent=E.voiceVol+'%'; $('#vedZIntV').textContent='+'+E.zoomInt+'%'; }
 async function openVideoEditor(recd){
   const def={...VED_DEF, ...store.get('vedDef',{})};
   const E=recd.ed || (recd.ed={...def, orient:recd.files[0].label==='9:16'?'v':'h', manual:[], restored:{}, curT:0});
@@ -1846,14 +1735,9 @@ function vedBind(){
   const chk=(id,key,reset)=>{ $('#'+id).onchange=e=>{ E()[key]=e.target.checked; vedChanged(reset); }; };
   const sel=(id,key,fn)=>{ $('#'+id).onchange=e=>{ E()[key]=e.target.value; fn?.(); vedChanged(false); }; };
   num('vedSens','sens',true); num('vedMin','minSil',true); num('vedPad','pad',true); chk('vedCut','cut',false);
-  num('vedMVol','musicVol'); num('vedVVol','voiceVol'); chk('vedDuck','duck'); chk('vedUseDub','useDub'); num('vedZInt','zoomInt'); chk('vedZoomHL','zoomHL');
+  num('vedVVol','voiceVol'); chk('vedNorm','norm'); chk('vedUseDub','useDub'); num('vedZInt','zoomInt'); chk('vedZoomHL','zoomHL');
   sel('vedSubLang','subLang',vedSubList); sel('vedSubStyle','subStyle'); sel('vedSubPos','subPos'); sel('vedZoom','zoom'); sel('vedRes','res');
   sel('vedOrient','orient',()=>{ VED.v?.remove(); VED.v=null; });
-  sel('vedMusic','music',()=>{ if(E().music==='file' && !E()._musicBuf) $('#vedMusicFile').click(); });
-  $('#vedSeed').onclick=()=>{ const e=E(); if(e.music==='none'||e.music==='file'){ e.music='calm'; $('#vedMusic').value='calm'; } e.seed=(e.seed||1)+1; vedChanged(false); toast('Nova variação: toque em ▶ para ouvir.'); };
-  $('#vedMusicFile').onchange=async ev=>{ const f=ev.target.files[0]; if(!f) return; const e=E();
-    try{ vedSt('A ler a música…'); e._musicBuf=await AC().decodeAudioData(await f.arrayBuffer()); e._musicName=f.name; e.music='file'; $('#vedMusic').value='file'; vedSt('Música: '+f.name); vedChanged(false); }
-    catch(err){ vedSt('⚠ Não foi possível ler esta música: '+(err.message||err)); } ev.target.value=''; };
   $('#vedZoomAdd').onclick=()=>{ const e=E(); (e.manual??=[]).push({t:e.curT||0, d:2}); vedChanged(false); toast('Zoom adicionado em '+fmtT(e.curT||0)); };
   $('#vedZoomClr').onclick=()=>{ E().manual=[]; vedChanged(false); };
   $('#vedTl').onclick=ev=>{
@@ -1884,6 +1768,7 @@ function vedBind(){
     try{
       const res=await vedRun(recd,e,{canvas:c, record:true, st:vedSt, onProg:p=>vedSt(`A exportar ${W}×${H}… ${Math.min(100,p*100).toFixed(0)}%`)});
       if(!res){ vedSt('Exportação cancelada.'); return; }
+      const peak=await vedPeak(res.blob);
       const {blob,ks,offs}=res, label=e.orient==='v'?'9:16':'16:9', name=recd.name+' (editado)';
       const map=t=>vedSrcToOut(t,ks,offs);
       const segs=recd.segments.filter(s=>ks.some(k=>s.end>k.a&&s.start<k.b)).map(s=>({start:map(s.start)??0, end:map(s.end)??offs.total, text:s.text, trs:s.trs?{...s.trs}:undefined, tr:''}));
@@ -1891,7 +1776,9 @@ function vedBind(){
       const nr={id:Date.now(), name, duration:offs.total, files:[{label, blob, url:URL.createObjectURL(blob)}], lipTimeline:lips, segments:segs, srcLang:recd.srcLang};
       if(e.subLang!=='none') nr.subLang=NONE;     // subtitles are already burned in
       S.recordings.unshift(nr); renderRecordings();
-      vedSt('✔ Vídeo editado pronto ('+W+'×'+H+').');
+      const srcDb=e._A?Math.round(e._A.loud):null;
+      if(peak!=null && peak<0.003){ const m=`⚠ O vídeo exportado ficou quase sem som (pico ${(20*Math.log10(peak+1e-9)).toFixed(0)} dB; voz original ${srcDb??'?'} dB). Envie-me esta mensagem.`; vedSt(m); logDub(m); }
+      else vedSt(`✔ Vídeo editado pronto (${W}×${H}) · voz ${e._normDb?'+'+e._normDb.toFixed(0)+' dB':'no volume original'}.`);
       offerSave([{label:'editado', blob, name:`${safe(name)}_${W}x${H}.${ext(blob)}`}]);
     }catch(err){ console.error(err); vedSt('⚠ '+(err.message||err)); logDub('Editor: '+(err.message||err)); }
     finally{ $('#vedExport').disabled=false; }
